@@ -4,7 +4,7 @@ import math
 from mathutils import Quaternion, Vector
 from .procedural import PRESETS, MOTION_ITEMS
 
-def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
+def generate_sequence(scene, rig, clips, intensity=.7, transition=.25, exact_grid=None):
     if rig.type != 'ARMATURE' or rig.data.pose_position != 'POSE':
         raise ValueError('Select an armature in Pose Position')
     if not clips or not 0 <= intensity <= 1 or transition < 0:
@@ -16,6 +16,9 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
             raise ValueError('Invalid clip duration')
         tracks = [('head','Y',(0,35,0,-35,0))] if preset == 'HEAD_TURN' else PRESETS[preset][1]
         prepared.append((tracks,max(4,round(seconds*fps))))
+    if exact_grid is not None:
+        if len(exact_grid)!=len(prepared)+1 or any(not math.isfinite(x) for x in exact_grid) or any(b-a<1 for a,b in zip(exact_grid,exact_grid[1:])):
+            raise ValueError('Invalid absolute beat grid')
     names = sorted({name for tracks,_ in prepared for name,_,_ in tracks})
     missing = [name for name in names if name not in rig.pose.bones]
     if missing:
@@ -39,10 +42,15 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
         bag = action.layers.new('Motion').strips.new(type='KEYFRAME').channelbag(action_slot, ensure=True)
         samples = {}
         frame = 1
-        for tracks,span in prepared:
+        for clip_index,(tracks,span) in enumerate(prepared):
+            if exact_grid is not None:
+                frame=exact_grid[clip_index]
+                span=exact_grid[clip_index+1]-frame
             offsets = {n:(axis,angles) for n,axis,angles in tracks}
             for i in range(5):
-                at = frame+round(span*i/4)
+                at = frame+span*i/4 if exact_grid is not None else frame+round(span*i/4)
+                if exact_grid is not None and i==4 and clip_index<len(prepared)-1:
+                    continue
                 for n in names:
                     bone = rig.pose.bones[n]
                     axis,angles = offsets.get(n,('X',(0,0,0,0,0)))
@@ -67,9 +75,9 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
             curve.update()
         ad.action = action
         ad.action_slot = action_slot
-        scene.frame_start = 1
-        scene.frame_end = frame-max(1,round(transition*fps))
-        scene.frame_set(1)
+        scene.frame_start = math.floor(exact_grid[0]) if exact_grid is not None else 1
+        scene.frame_end = math.ceil(exact_grid[-1]) if exact_grid is not None else frame-max(1,round(transition*fps))
+        scene.frame_set(scene.frame_start)
         return action
     except Exception:
         ad.action = old
