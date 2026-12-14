@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,7,1),
+    'version':(0,8,0),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -260,7 +260,7 @@ class FIGDEN_PT_main(Panel):
         col.operator('figden.pose_mode',icon='POSE_HLT')
         col.operator('figden.key_pose',icon='KEY_HLT')
         col.separator()
-        col.label(text='Procedural Motion Library')
+        col.label(text=f'Procedural Motion Library ({len(MOTION_ITEMS)})')
         col.prop(s,'preset')
         col.prop(s,'duration')
         col.prop(s,'intensity')
