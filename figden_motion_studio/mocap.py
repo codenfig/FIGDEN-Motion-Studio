@@ -10,7 +10,10 @@ PREFIX='FIGDEN Mocap / '
 
 def clips_for(rig, names):
     clips=[]
+    cache={}
     for name in names:
+        if name in cache:
+            clips.append(cache[name]); continue
         action=bpy.data.actions.get(name)
         if not action or len(action.slots)!=1 or action.slots[0].target_id_type!='OBJECT':
             raise ValueError('Expected single OBJECT-slot action: '+name)
@@ -19,36 +22,39 @@ def clips_for(rig, names):
         if not bag or not len(bag.fcurves):
             raise ValueError('No animation curves: '+name)
         for curve in bag.fcurves:
-            if not curve.data_path.startswith('pose.bones['):
+            if not curve.data_path.startswith('pose.bones[') or curve.data_path.rsplit('.',1)[-1] not in ('rotation_euler','rotation_quaternion','location','scale'):
                 raise ValueError('Use retargeted bone actions only: '+name)
             try:
-                rig.path_resolve(curve.data_path)
+                value=rig.path_resolve(curve.data_path)
+                if curve.array_index>=len(value): raise ValueError('Invalid channel index')
+                bone=rig.path_resolve(curve.data_path.rsplit('.',1)[0])
+                if curve.data_path.endswith('rotation_quaternion') and bone.rotation_mode!='QUATERNION': raise ValueError('Quaternion mode mismatch')
+                if curve.data_path.endswith('rotation_euler') and bone.rotation_mode in ('QUATERNION','AXIS_ANGLE'): raise ValueError('Euler mode mismatch')
             except ValueError:
                 raise ValueError('Incompatible bone channel: '+curve.data_path)
         lo,hi=action.frame_range
         if hi-lo<1:
             raise ValueError('Clip too short: '+name)
-        clips.append((action,slot,float(lo),float(hi)))
+        cache[name]=(action,slot,float(lo),float(hi))
+        clips.append(cache[name])
     return clips
 
 class FIGDEN_OT_mocap_discover(bpy.types.Operator):
     bl_idname='figden.mocap_discover'
-    bl_label='Find Retargeted Dance Actions'
+    bl_label='Find Compatible Dance Actions'
     def execute(self,context):
         s=context.scene.figden_settings
         try:
             rig=rig_for(context)
             names=[]
             for action in bpy.data.actions:
-                if not action.name.startswith('FIGDEN Retargeted'):
-                    continue
                 try:
                     clips_for(rig,[action.name])
                     names.append(action.name)
                 except ValueError:
                     continue
             if not names:
-                raise ValueError('Retarget a dance action first')
+                raise ValueError('No compatible bone Actions found')
             s.mocap_clips='; '.join(names)
             self.report({'INFO'},f'Found {len(names)} compatible actions')
             return {'FINISHED'}
@@ -70,6 +76,7 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
         old=None
         oldslot=None
         oldtracks=[]
+        muted_sounds=[]
         timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.sync_mode)
         try:
             rig=rig_for(context)
@@ -106,21 +113,28 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                     bins=max(1,round(60/bpm/dt))
                     phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
                 editor=scene.sequence_editor_create()
+                for other in editor.strips:
+                    if other.type=='SOUND' and not other.mute:
+                        if other.name.startswith(('FIGDEN Mocap Soundtrack','FIGDEN Dance Soundtrack')):
+                            muted_sounds.append(other)
+                            other.mute=True
+                        else:
+                            raise ValueError('Mute other sound strips before generating: '+other.name)
                 channel=max((x.channel for x in editor.strips),default=0)+1
                 if channel>128:
                     raise ValueError('No free sequencer channel')
                 sound=editor.strips.new_sound(name='FIGDEN Mocap Soundtrack',filepath=path,channel=channel,frame_start=1)
                 sound.volume=s.dance_volume
                 duration=sound.frame_final_duration/fps
-            if not 0<duration<=1800 or bpm<=0:
-                raise ValueError('Invalid duration or tempo')
             if self.use_editor and not s.dance_music:
                 duration=(edited[-1][2]-1)/fps
+            if not 0<duration<=1800 or bpm<=0:
+                raise ValueError('Invalid duration or tempo')
             end=1+duration*fps
             period=60/bpm*fps*int(s.beats_per_clip)
             overlap=min(period*.4,s.mocap_blend_beats*60/bpm*fps)
             origin=1+phase*fps
-            if origin>=end or period<2:
+            if not self.use_editor and (origin>=end or period<2):
                 raise ValueError('Invalid beat grid')
             count=math.ceil((end-origin)/period)
             if self.use_editor:
@@ -146,9 +160,15 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
             if old:
                 old.use_fake_user=True
             ad.action=None
-            # Separate tracks preserve ordering: incoming clip blends over previous clip.
+            # Separate tracks preserve crossfade stacking order.
             for i,(j,start,finish,blend,full_length) in enumerate(planned):
                 action,slot,lo,hi=clips[j]
+                action.use_fake_user=True
+                if self.use_editor:
+                    row=s.editor_clips[j]
+                    base=lo
+                    lo=base+row.source_start
+                    hi=base+row.source_end if row.source_end else hi
                 track=ad.nla_tracks.new()
                 created.append(track)
                 track.name=PREFIX+str(i+1).zfill(4)
@@ -156,7 +176,15 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 strip.action_slot=slot
                 strip.action_frame_start=lo
                 strip.action_frame_end=hi
-                strip.scale=full_length/(hi-lo)
+                if self.use_editor:
+                    scale=1.0/row.speed
+                    source_span=(finish-start)/scale
+                    if source_span<hi-lo:
+                        strip.action_frame_end=lo+source_span
+                    strip.scale=scale
+                    strip.repeat=max(1.0,source_span/(strip.action_frame_end-lo))
+                else:
+                    strip.scale=full_length/(hi-lo)
                 strip.frame_start=start
                 strip.frame_end=finish
                 strip.blend_type='REPLACE'
@@ -189,6 +217,8 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 if old and oldslot: ad.action_slot=oldslot
             if sound:
                 editor.strips.remove(sound)
+            for other in muted_sounds:
+                other.mute=False
             scene.frame_start,scene.frame_end=timeline[:2]
             scene.sync_mode=timeline[4]
             scene.frame_set(timeline[2],subframe=timeline[3])
