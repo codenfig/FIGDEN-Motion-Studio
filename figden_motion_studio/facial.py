@@ -88,6 +88,15 @@ def bone_face_action(context,name,events,channels):
     pair('Blink','orbicularis04',0,0,.025)
     for ch,width,forward in [('A',0,0),('B',0,0),('C',.025,0),('D',-.015,-.018),('E',-.025,-.025),('F',.008,0),('G',0,0),('H',.008,0)]:
         pair(ch,'oris03',width,forward,0)
+    # Rest-space offsets: experimental, require visual calibration per mesh.
+    for ch,upper,lower,forward in [
+        ('A',.012,-.012,0),('B',-.008,.008,0),
+        ('C',.006,-.005,0),('D',.006,-.008,-.012),
+        ('E',-.004,.005,-.022),('F',0,.018,.004),
+        ('G',.004,-.004,0),('H',0,0,0)]:
+        profiles.setdefault(ch,{})['oris05']=(0,forward,upper)
+        profiles[ch]['oris01']=(0,forward,lower)
+    profiles['G']['tongue04']=(0,-.004,.025)
     jaw={'A':18,'B':0,'C':7,'D':12,'E':5,'F':3,'G':7,'H':5,'Surprise':15}
     names={n for c in channels for n in profiles.get(c,{})}
     if any(c in jaw for c in channels):
@@ -146,7 +155,7 @@ def timed_cues(path):
         start,end=float(item['start']),float(item['end'])
         token=str(item.get('phoneme',item.get('value',''))).upper()
         if 'mouthCues' in data:
-            viseme=token if token in GROUPS else None
+            viseme={'A':'B','B':'H','C':'C','D':'A','E':'D','F':'E','G':'F','H':'G','X':'X'}.get(token)
         else:
             viseme=PHONEMES.get(re.sub(r'[012]$','',token))
         if not viseme or not math.isfinite(start) or not math.isfinite(end) or start<last or end<=start:
@@ -156,6 +165,22 @@ def timed_cues(path):
     if not cues:
         raise ValueError('No timed cues found')
     return cues
+
+def viseme_events(cues,origin,fps):
+    # Keep fractional frames and blend across contiguous cue boundaries.
+    events={float(origin):{}}
+    for i,(start,end,v) in enumerate(cues):
+        a=origin+start*fps
+        b=origin+end*fps
+        edge=min((b-a)*.24,fps*.025)
+        weights={v:1.0} if v!='X' else {}
+        if i==0 or start>cues[i-1][1]+1e-7:
+            events[a]={}
+        events[a+edge]=weights
+        events[b-edge]=weights.copy()
+        if i==len(cues)-1 or cues[i+1][0]>end+1e-7:
+            events[b]={}
+    return events
 
 class FIGDEN_OT_visemes(bpy.types.Operator):
     bl_idname='figden.phoneme_lipsync'
@@ -167,14 +192,7 @@ class FIGDEN_OT_visemes(bpy.types.Operator):
             cues=timed_cues(bpy.path.abspath(s.phoneme_path))
             fps=context.scene.render.fps/context.scene.render.fps_base
             origin=context.scene.frame_current
-            events={origin:{}}
-            for start,end,v in cues:
-                a=origin+round(start*fps)
-                b=max(a+1,origin+round(end*fps))
-                events[a]={v:1} if v!='X' else {}
-                events[b]={}
-                if b-a>1:
-                    events[b-1]=events[a].copy()
+            events=viseme_events(cues,origin,fps)
             action=facial_action(context,'FIGDEN Visemes',events,tuple(k for k in GROUPS if k!='X'))
             self.report({'INFO'},'Created '+action.name+'; layer on rig or shape keys according to Action slot')
         except Exception as exc:
