@@ -54,3 +54,71 @@ def head_turn(scene, rig, duration=4.0, intensity=0.7, loop=True, axis='Y'):
         head.matrix_basis = old_basis
         bpy.data.actions.remove(action)
         raise
+
+
+# Each track: native MPFB bone, local axis, five angular offsets in degrees.
+PRESETS = {
+    'HEAD_NOD': ('Head Nod', [('head','X',(0,22,0,-12,0))]),
+    'BREATH': ('Breathing', [('spine03','X',(0,3,0,3,0)),('clavicle.L','Z',(0,2,0,2,0)),('clavicle.R','Z',(0,-2,0,-2,0))]),
+    'WAVE': ('Right Hand Wave', [('upperarm01.R','Z',(0,35,35,35,0)),('lowerarm01.R','X',(0,55,40,55,0)),('wrist.R','Z',(0,25,-25,25,0))]),
+    'GROOVE': ('Hip-hop Groove', [('spine03','Z',(0,12,0,-12,0)),('head','X',(0,12,0,12,0)),('upperarm01.L','X',(0,20,0,-20,0)),('upperarm01.R','X',(0,-20,0,20,0))]),
+    'RAP': ('Rap Gestures', [('head','X',(0,12,0,12,0)),('lowerarm01.R','X',(0,45,15,55,0)),('lowerarm01.L','X',(0,15,45,15,0)),('wrist.R','Z',(0,15,-15,15,0))]),
+    'SWAY': ('Body Sway', [('spine05','Z',(0,8,0,-8,0)),('spine03','Z',(0,10,0,-10,0)),('head','Z',(0,-8,0,8,0))]),
+    'JAW': ('Jaw Exercise', [('jaw','X',(0,15,0,15,0))]),
+}
+MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
+
+def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
+    if preset == 'HEAD_TURN':
+        return head_turn(scene,rig,duration,intensity,loop,axis)
+    if rig.type != 'ARMATURE' or rig.data.pose_position != 'POSE':
+        raise ValueError('Select an armature in Pose Position')
+    if duration <= 0 or not 0 <= intensity <= 1:
+        raise ValueError('Invalid motion settings')
+    label, tracks = PRESETS[preset]
+    missing = [name for name,_,_ in tracks if name not in rig.pose.bones]
+    if missing:
+        raise ValueError('Missing MPFB bones: '+', '.join(missing))
+    ad = rig.animation_data_create()
+    if ad.use_tweak_mode:
+        raise ValueError('Exit NLA tweak mode first')
+    old, slot = ad.action, ad.action_slot
+    bones = {name:rig.pose.bones[name] for name,_,_ in tracks}
+    saved = {name:(bone.rotation_mode,bone.matrix_basis.copy()) for name,bone in bones.items()}
+    if old:
+        old.use_fake_user = True
+    action = bpy.data.actions.new('FIGDEN '+label)
+    action.use_fake_user = True
+    span = max(4,round(duration*scene.render.fps/scene.render.fps_base))
+    try:
+        ad.action = action
+        for name, local_axis, angles in tracks:
+            bone = bones[name]
+            bone.rotation_mode = 'XYZ'
+            base = bone.rotation_euler.copy()
+            for i, angle in enumerate(angles):
+                bone.rotation_euler = base.copy()
+                bone.rotation_euler['XYZ'.index(local_axis)] += math.radians(angle)*intensity
+                if not bone.keyframe_insert('rotation_euler',frame=1+round(span*i/4),group=name):
+                    raise RuntimeError('Keyframe failed: '+name)
+        bag = action_get_channelbag_for_slot(action,ad.action_slot)
+        if bag is None:
+            raise RuntimeError('Missing action channels')
+        for curve in bag.fcurves:
+            for key in curve.keyframe_points:
+                key.interpolation = 'BEZIER'
+                key.handle_left_type = key.handle_right_type = 'AUTO_CLAMPED'
+            if loop:
+                curve.modifiers.new('CYCLES')
+        scene.frame_start = 1
+        scene.frame_end = span if loop else span+1
+        scene.frame_set(1)
+        return action
+    except Exception:
+        ad.action = old
+        if old and slot:
+            ad.action_slot = slot
+        for name,bone in bones.items():
+            bone.rotation_mode,bone.matrix_basis = saved[name]
+        bpy.data.actions.remove(action)
+        raise
