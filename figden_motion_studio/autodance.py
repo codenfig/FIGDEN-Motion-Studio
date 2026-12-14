@@ -1,0 +1,47 @@
+"""One-click soundtrack choreography with learned or procedural sources."""
+import bpy
+import os
+from .library import entries
+from .advanced import rig_for
+
+class FIGDEN_OT_autodance(bpy.types.Operator):
+    bl_idname='figden.autodance'
+    bl_label='Generate AutoDance'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        old=(s.dance_music,s.beat_analyze_audio,s.library_category)
+        try:
+            rig_for(context)
+            if not os.path.isfile(bpy.path.abspath(s.audio_path)):
+                raise ValueError('Select an existing soundtrack')
+            candidates=[m for m in entries() if m['category'].casefold()==s.library_category.casefold() and m['seconds']>=.5 and 30<=m['bpm']<=300]
+            learned=s.autodance_source=='LEARNED' or (s.autodance_source=='AUTO' and bool(candidates))
+            if learned and not candidates:
+                raise ValueError('No learned motions in selected category')
+            s.dance_music=True
+            s.beat_analyze_audio=True
+            op=bpy.ops.figden.library_choreography if learned else bpy.ops.figden.real_dance
+            if 'FINISHED' not in op():
+                raise ValueError('AutoDance generation failed; inspect preceding error')
+            self.report({'INFO'},'AutoDance generated using '+('learned motion matching' if learned else 'procedural choreography'))
+            return {'FINISHED'}
+        except Exception as exc:
+            s.dance_music,s.beat_analyze_audio,s.library_category=old
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_PT_autodance(bpy.types.Panel):
+    bl_idname='FIGDEN_PT_autodance'
+    bl_label='AutoDance — Music Choreography'
+    bl_space_type='VIEW_3D'
+    bl_region_type='UI'
+    bl_category='FIGDEN'
+    def draw(self,context):
+        s=context.scene.figden_settings
+        l=self.layout
+        for p in ('character','audio_path','autodance_source','library_category','dance_style','intensity','dance_volume'):
+            l.prop(s,p)
+        l.operator('figden.autodance',icon='PLAY')
+        l.operator('figden.fast_preview')
+CLASSES=(FIGDEN_OT_autodance,FIGDEN_PT_autodance)
