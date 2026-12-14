@@ -14,6 +14,23 @@ STYLES={
  'FREESTYLE':(1,1,1,1), 'STAGE':(.5,1.1,.4,.65)}
 TAG='FIGDEN Dance Soundtrack'
 
+def tempo_map(values,dt,bpm):
+    """Estimate overlapping local tempos; integrate continuously to avoid phase jumps."""
+    hop=2.0
+    result=[]
+    duration=len(values)*dt
+    for k in range(math.ceil(duration/hop)+1):
+        t=k*hop
+        window=values[max(0,round((t-5)/dt)):min(len(values),round((t+5)/dt))]
+        try:
+            local=estimate_bpm(window,dt)
+            local=min((local/2,local,local*2),key=lambda x:abs(math.log(x/bpm)))
+            local=max(60,min(180,local))
+        except ValueError:
+            local=result[-1] if result else bpm
+        result.append(local)
+    return result,hop
+
 def dance(context):
     scene=context.scene
     s=scene.figden_settings
@@ -37,6 +54,7 @@ def dance(context):
     bpm=s.bpm
     phase=s.beat_phase
     duration=s.duration
+    local_tempos=None
     path=bpy.path.abspath(s.audio_path)
     if s.dance_music:
         if not os.path.isfile(path):
@@ -45,6 +63,7 @@ def dance(context):
             try:
                 values,dt=envelope(path)
                 bpm=estimate_bpm(values,dt)
+                local_tempos,tempo_hop=tempo_map(values,dt,bpm)
                 onset=[0]+[max(0,b-a) for a,b in zip(values,values[1:])]
                 bins=max(1,round(60/bpm/dt))
                 phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
@@ -80,10 +99,21 @@ def dance(context):
             mode=bones[n].rotation_mode
             add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,q if mode=='QUATERNION' else q.to_euler(mode))
         end=max(2,math.ceil(duration*fps))
-        step=max(1,math.floor(fps*60/bpm/8))
+        step=max(1,math.floor(fps*60/max(local_tempos or [bpm])/8))
         frames=list(range(1,end,step))+[end]
+        beat=-phase*bpm/60
+        previous_time=0.0
+        previous_bpm=local_tempos[0] if local_tempos else bpm
         for frame in frames:
-            beat=((frame-1)/fps-phase)*bpm/60
+            now=(frame-1)/fps
+            current_bpm=bpm
+            if local_tempos:
+                pos=now/tempo_hop
+                i=min(int(pos),len(local_tempos)-1)
+                j=min(i+1,len(local_tempos)-1)
+                current_bpm=local_tempos[i]+(local_tempos[j]-local_tempos[i])*(pos-int(pos))
+            beat+=(now-previous_time)*(previous_bpm+current_bpm)/120
+            previous_time,previous_bpm=now,current_bpm
             t=math.pi*beat
             sway=math.sin(t)
             pulse=(1-math.cos(2*t))/2
@@ -122,6 +152,9 @@ def dance(context):
             curve.update()
         action['figden_dance_bpm']=bpm
         action['figden_dance_style']=s.dance_style
+        if local_tempos:
+            action['figden_local_tempos']=local_tempos
+            action['figden_tempo_hop']=tempo_hop
         if old: old.use_fake_user=True
         ad.action=action
         ad.action_slot=newslot
