@@ -2,6 +2,9 @@
 import bpy
 import json
 import math
+import subprocess
+import tempfile
+from pathlib import Path
 from mathutils import Vector
 from .advanced import rig_for
 from .mocap import clips_for
@@ -96,4 +99,34 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
-CLASSES=(FIGDEN_OT_video_learn,)
+class FIGDEN_OT_video_direct(bpy.types.Operator):
+    bl_idname='figden.video_direct'
+    bl_label='Learn Dancing Video'
+    filepath:bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_glob:bpy.props.StringProperty(default='*.mp4;*.mov;*.avi;*.mkv',options={'HIDDEN'})
+    def invoke(self,context,event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+    def execute(self,context):
+        try:
+            rig_for(context)
+            s=context.scene.figden_settings
+            python=Path(bpy.path.abspath(s.video_python)).expanduser()
+            video=Path(self.filepath)
+            if not python.is_file() or not video.is_file():
+                raise ValueError('Select external Python executable and existing video')
+            worker=Path(__file__).with_name('video_extract_worker.py')
+            with tempfile.TemporaryDirectory(prefix='figden_pose_') as temp:
+                output=Path(temp)/'pose.json'
+                result=subprocess.run([str(python),str(worker),str(video),str(output)],capture_output=True,text=True,timeout=1800)
+                if result.returncode:
+                    raise ValueError('Pose extraction failed: '+result.stderr[-1500:])
+                if 'FINISHED' not in bpy.ops.figden.video_learn(filepath=str(output)):
+                    raise ValueError('Motion reconstruction failed')
+            self.report({'INFO'},'Motion saved; temporary pose data removed')
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+CLASSES=(FIGDEN_OT_video_learn,FIGDEN_OT_video_direct)
