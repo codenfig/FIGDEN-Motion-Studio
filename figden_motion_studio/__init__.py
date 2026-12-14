@@ -46,8 +46,12 @@ from .editor import CLASSES as EDITOR_CLASSES, FIGDEN_Clip
 from .retarget import CLASSES as RETARGET_CLASSES
 
 from .creative import CLASSES as CREATIVE_CLASSES
+from .library import CLASSES as LIBRARY_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
+    library_category: StringProperty(name='Category',default='Dance')
+    library_bpm: FloatProperty(name='Source BPM (manual)',default=120,min=30,max=300)
+    library_search: StringProperty(name='Search motions',default='')
     studio_style: EnumProperty(name='Lighting style',items=[(x,x.title(),'') for x in ('STUDIO','CONCERT','CINEMATIC')],default='STUDIO')
     studio_width: FloatProperty(name='Platform width (character heights)',default=4,min=2,max=12)
     studio_floor: bpy.props.FloatVectorProperty(name='Floor color',subtype='COLOR',size=3,min=0,max=1,default=(.08,.08,.1))
@@ -390,7 +394,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES
 
 def register():
     for cls in CLASSES:
