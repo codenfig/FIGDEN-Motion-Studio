@@ -62,6 +62,21 @@ try:
             assert s.motion!=original.name
             from figden_motion_studio.mocap import clips_for
             clips_for(rig,[s.motion])
+            from figden_motion_studio.library_backup import backup,restore
+            with tempfile.TemporaryDirectory() as archive_dir:
+                archive=Path(archive_dir)/'backup.zip'
+                backup(Path(tmp),archive)
+                dest=Path(archive_dir)/'restored'
+                dest.mkdir()
+                assert restore(dest,archive)==2
+                assert restore(dest,archive)==0
+            from figden_motion_studio.neural import train,features
+            import numpy as np
+            x=features(np.linspace(0,1,64),.5)
+            y=x[:,:2]
+            w,b,v,c=train(x,y)
+            assert np.mean((np.tanh(x@w+b)@v+c-y)**2)<.1
+            print('FIGDEN BACKUP AND NEURAL TRAINING PASS')
             print('FIGDEN PERSISTENT LIBRARY ROUNDTRIP PASS')
         finally:
             library.directory=original_directory
