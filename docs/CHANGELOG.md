@@ -1,0 +1,12 @@
+# Development history
+
+Made by Michael Baltazar Chambi
+
+- 0.9.20: stage, lights, cameras and render presets; runtime pending.
+- 0.9.19: natural speed, discovery and trimming; core tested.
+- 0.9.18: visual choreography editor.
+- 0.9.17: delivery preflight and export.
+- 0.9.14–16: dance, retarget and mocap choreography.
+- 0.9.10–13: lip calibration, foot locking and exact beats.
+- 0.8–0.9.9: 250 presets, facial, audio and IK.
+- 0.1–0.7: rigging and optimized motion generation.
