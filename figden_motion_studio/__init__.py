@@ -50,6 +50,7 @@ from .library import CLASSES as LIBRARY_CLASSES
 from .video_motion import CLASSES as VIDEO_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
+    video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
     library_category: StringProperty(name='Category',default='Dance')
     library_bpm: FloatProperty(name='Source BPM (manual)',default=120,min=30,max=300)
     library_search: StringProperty(name='Search motions',default='')
