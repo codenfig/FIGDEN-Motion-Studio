@@ -17,3 +17,6 @@ python3 -m compileall -q figden_motion_studio
 zip -r FIGDEN-Motion-Studio.zip figden_motion_studio -x '*/__pycache__/*' '*.pyc'
 ```
 Intel Mac user add-on folder: `~/Library/Application Support/Blender/4.5/scripts/addons`.
+
+## RC2 package installation
+From repository root run `python3 -m unittest discover -s tests -v` and `python3 scripts/package.py`. Install `dist/FIGDEN-Motion-Studio-1.0.0-rc.2.zip` using Install from Disk. Verify SHA256 using the accompanying checksum. On macOS run `shasum -a 256 -c FIGDEN-Motion-Studio-1.0.0-rc.2.zip.sha256` from dist. Restart Blender and open FIGDEN Create. Keep the old ZIP and project backup for rollback. Do not install multiple copies. See [user manual](USER_GUIDE.md).
