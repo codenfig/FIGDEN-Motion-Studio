@@ -31,6 +31,24 @@ def tempo_map(values,dt,bpm):
         result.append(local)
     return result,hop
 
+def dynamics_map(values,dt):
+    """Smoothed loudness and positive RMS transients, normalized robustly."""
+    radius=max(1,round(.25/dt))
+    prefix=[0.0]
+    for v in values:
+        prefix.append(prefix[-1]+v)
+    smooth=[(prefix[min(len(values),i+radius+1)]-prefix[max(0,i-radius)])/(min(len(values),i+radius+1)-max(0,i-radius)) for i in range(len(values))]
+    ref=max(.0001,sorted(smooth)[int(.9*(len(smooth)-1))])
+    onset=[0.0]+[max(0,b-a) for a,b in zip(values,values[1:])]
+    ref_on=max(.0001,sorted(onset)[int(.95*(len(onset)-1))])
+    decay=math.exp(-dt/.12)
+    accent=[]
+    level=0.0
+    for v in onset:
+        level=max(level*decay,min(1,v/ref_on))
+        accent.append(level)
+    return [min(1.2,v/ref) for v in smooth],accent
+
 def dance(context):
     scene=context.scene
     s=scene.figden_settings
@@ -55,6 +73,7 @@ def dance(context):
     phase=s.beat_phase
     duration=s.duration
     local_tempos=None
+    dynamics=None
     path=bpy.path.abspath(s.audio_path)
     if s.dance_music:
         if not os.path.isfile(path):
@@ -64,6 +83,7 @@ def dance(context):
                 values,dt=envelope(path)
                 bpm=estimate_bpm(values,dt)
                 local_tempos,tempo_hop=tempo_map(values,dt,bpm)
+                dynamics,accents=dynamics_map(values,dt)
                 onset=[0]+[max(0,b-a) for a,b in zip(values,values[1:])]
                 bins=max(1,round(60/bpm/dt))
                 phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
@@ -114,10 +134,22 @@ def dance(context):
                 current_bpm=local_tempos[i]+(local_tempos[j]-local_tempos[i])*(pos-int(pos))
             beat+=(now-previous_time)*(previous_bpm+current_bpm)/120
             previous_time,previous_bpm=now,current_bpm
+            loudness=1.0
+            accent=0.0
+            if dynamics:
+                pos=max(0,now/dt)
+                i=min(int(pos),len(dynamics)-1)
+                j=min(i+1,len(dynamics)-1)
+                mix=pos-int(pos)
+                loudness=dynamics[i]*(1-mix)+dynamics[j]*mix
+                accent=accents[i]*(1-mix)+accents[j]*mix
+            energy=s.intensity*(.08+.92*min(1,loudness))
             t=math.pi*beat
             sway=math.sin(t)
             pulse=(1-math.cos(2*t))/2
+            pulse=min(1.35,pulse*(1+.3*accent))
             phrase=math.sin(t/8)
+            variation=.85+.15*math.cos(t/16)
             fade=min(1,(frame-1)/max(1,fps*.3),(end-frame)/max(1,fps*.3))
             sway*=fade; pulse*=fade
             rotate('root',frame,0,3*h*sway,5*h*sway)
@@ -135,7 +167,7 @@ def dance(context):
                 # Lower arms from rest using actual outward bone direction.
                 direction=bones['upperarm01.'+side].bone.tail_local-bones['upperarm01.'+side].bone.head_local
                 outward=1 if direction.x>=0 else -1
-                rotate('upperarm01.'+side,frame,12*a*sign*sway,outward*(45+12*a*pulse),sign*12*a*phrase*fade)
+                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*(45+12*a*pulse),sign*12*a*phrase*fade)
                 rotate('lowerarm01.'+side,frame,-25*a-18*a*sign*sway,0,sign*8*a*pulse)
                 rotate('wrist.'+side,frame,5*a*sway,0,sign*7*a*pulse)
         action=bpy.data.actions.new('FIGDEN Continuous '+s.dance_style)
@@ -152,6 +184,8 @@ def dance(context):
             curve.update()
         action['figden_dance_bpm']=bpm
         action['figden_dance_style']=s.dance_style
+        if dynamics:
+            action['figden_music_dynamics']=True
         if local_tempos:
             action['figden_local_tempos']=local_tempos
             action['figden_tempo_hop']=tempo_hop
