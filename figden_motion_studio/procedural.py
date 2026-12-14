@@ -79,6 +79,31 @@ PRESETS.update({
     'CELEBRATE': ('Celebration Gesture', [('upperarm01.L','Z',(0,65,35,65,0)),('upperarm01.R','Z',(0,-65,-35,-65,0)),('head','X',(0,-12,8,-12,0)),('spine03','Z',(0,10,0,-10,0)),('lowerleg01.L','X',(0,15,0,15,0)),('lowerleg01.R','X',(0,15,0,15,0))]),
 })
 
+
+# Bilateral hand and performance prototypes.
+for side in ('L','R'):
+    sign = 1 if side == 'L' else -1
+    PRESETS['WAVE_'+side] = ('Hand Wave '+side, [
+        ('upperarm01.'+side,'Z',(0,35*sign,35*sign,35*sign,0)),
+        ('lowerarm01.'+side,'X',(0,55,40,55,0)),
+        ('wrist.'+side,'Z',(0,25,-25,25,0))])
+    PRESETS['FIST_'+side] = ('Fist Curl '+side, [
+        (f'finger{finger}-{joint}.{side}','X',(0,angle,angle,angle,0))
+        for finger in range(2,6) for joint,angle in [(1,45),(2,65),(3,35)]])
+    PRESETS['POINT_'+side] = ('Point Gesture '+side, [
+        ('upperarm01.'+side,'X',(0,35,35,35,0)),
+        ('lowerarm01.'+side,'X',(0,25,15,25,0))] + [
+        (f'finger{finger}-{joint}.{side}','X',(0,45,45,45,0))
+        for finger in (3,4,5) for joint in (1,2,3)])
+    PRESETS['WRIST_'+side] = ('Wrist Roll '+side, [
+        ('wrist.'+side,'Y',(0,25,0,-25,0))])
+PRESETS.update({
+    'SHOULDER': ('Shoulder Groove', [('clavicle.L','Z',(0,12,0,-8,0)),('clavicle.R','Z',(0,8,0,-12,0)),('head','X',(0,8,0,8,0))]),
+    'MIC': ('Microphone Performance Gesture', [('upperarm01.R','X',(0,35,35,35,0)),('lowerarm01.R','X',(0,65,65,65,0)),('lowerarm01.L','X',(0,20,45,20,0)),('head','X',(0,10,0,10,0))]),
+    'LOOK_UP': ('Look Up Gesture', [('head','X',(0,-20,-20,-10,0)),('neck01','X',(0,-8,-8,-4,0))]),
+    'BOW': ('Bow Gesture', [('spine03','X',(0,15,30,15,0)),('head','X',(0,10,20,10,0))]),
+})
+
 MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
 
 def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
