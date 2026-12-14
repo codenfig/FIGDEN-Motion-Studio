@@ -35,6 +35,8 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             frames=data['frames']
             if not 2<=len(frames)<=54000: raise ValueError('Invalid frame count')
             bones={n:rig.pose.bones[n] for n in MAP}
+            torso=[n for n in ('spine05','spine03','spine01','head') if n in rig.pose.bones]
+            bones.update({n:rig.pose.bones[n] for n in torso})
             if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
                 raise ValueError('Use Euler or quaternion rotation modes')
             fps=context.scene.render.fps/context.scene.render.fps_base
@@ -56,8 +58,20 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     if v<.55 or not all(math.isfinite(a) for a in (x,y,z,v)): return None
                     return Vector((x,z,-y))
                 desired={}
-                for n,(a,b) in MAP.items():
-                    p,q=point(a),point(b)
+                for n in torso+list(MAP):
+                    if n in torso:
+                        l,r,hl,hr=[point(i) for i in (11,12,23,24)]
+                        if any(v is None for v in (l,r,hl,hr)): continue
+                        p=(hl+hr)*.5
+                        q=(l+r)*.5
+                        if n=='head':
+                            ears=[point(i) for i in (7,8)]
+                            if any(v is None for v in ears): continue
+                            p=q
+                            q=(ears[0]+ears[1])*.5
+                    else:
+                        a,b=MAP[n]
+                        p,q=point(a),point(b)
                     if p is None or q is None or (q-p).length<.00001: continue
                     bone=bones[n]
                     rest=bone.bone.matrix_local.to_quaternion()
