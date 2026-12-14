@@ -52,6 +52,7 @@ from .motion_match import CLASSES as MATCH_CLASSES
 from .library_automation import CLASSES as LEARNING_AUTO_CLASSES
 from .library_backup import CLASSES as BACKUP_CLASSES
 from .neural import CLASSES as NEURAL_CLASSES
+from .autodance import CLASSES as AUTODANCE_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
     video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
@@ -118,6 +119,7 @@ class FIGDEN_Settings(PropertyGroup):
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
     editor_clips: bpy.props.CollectionProperty(type=FIGDEN_Clip)
     editor_index: bpy.props.IntProperty(default=0,min=0)
+    autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category')],default='AUTO')
     creative_source: EnumProperty(name='Animation source',items=[('DANCE','Dance','Procedural dance'),('CLIPS','Clips','Edited motion capture'),('EXISTING','Existing','Keep current animation')],default='DANCE')
     editor_repeat: BoolProperty(name='Repeat arrangement to soundtrack end',default=True)
     video_output: StringProperty(name='Video output',subtype='FILE_PATH',default='//FIGDEN-video.mp4')
@@ -400,7 +402,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES
 
 def register():
     for cls in CLASSES:
