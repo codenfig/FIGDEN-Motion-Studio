@@ -29,5 +29,8 @@ Scene.figden_settings stores settings; operators generate Actions, NLA tracks, s
 | editor.py | Clip editing and JSON |
 | delivery.py | Preflight and export |
 | studio.py | Stage and lighting |
+| creative.py | Guided dashboard, preparation and render launch |
 
 Inspect registered operators in Blender: `print([c.bl_idname for c in f.CLASSES if issubclass(c,bpy.types.Operator)])` after importing bpy and figden_motion_studio as f.
+
+The creative operator orchestrates existing operators sequentially; it is not transactional. Rendering is delegated to Blender. No cloud service or trained AI model is required for core procedural motion.
