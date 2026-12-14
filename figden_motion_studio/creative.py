@@ -62,7 +62,7 @@ class FIGDEN_PT_creative(bpy.types.Panel):
     bl_idname='FIGDEN_PT_creative'
     bl_space_type='VIEW_3D'
     bl_region_type='UI'
-    bl_category='FIGDEN Create'
+    bl_category='FIGDEN'
     def draw(self,context):
         s=context.scene.figden_settings
         l=self.layout
