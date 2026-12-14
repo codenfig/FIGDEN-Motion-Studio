@@ -88,7 +88,7 @@ def dance(context):
                 bins=max(1,round(60/bpm/dt))
                 phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
             except (wave.Error,ValueError) as exc:
-                raise ValueError('Automatic tempo requires PCM WAV; disable audio analysis and enter BPM manually: '+str(exc))
+                raise ValueError('Automatic tempo requires readable audio (FFmpeg for compressed formats): '+str(exc))
         sound=bpy.data.sounds.load(path,check_existing=True)
         # Sequencer determines duration for compressed audio too.
         editor=scene.sequence_editor_create()
@@ -114,8 +114,8 @@ def dance(context):
         def add(n,prop,frame,values):
             for i,v in enumerate(values):
                 samples.setdefault((bones[n].path_from_id(prop),i),[]).extend((frame,v))
-        def rotate(n,frame,x,y,z):
-            q=rest[n].inverted() @ Euler(tuple(math.radians(v*energy) for v in (x,y,z)),'XYZ').to_quaternion() @ rest[n]
+        def rotate(n,frame,x,y,z,base_y=0,base_x=0):
+            q=rest[n].inverted() @ Euler(tuple(math.radians(v) for v in (x*energy+base_x,y*energy+base_y,z*energy)),'XYZ').to_quaternion() @ rest[n]
             mode=bones[n].rotation_mode
             add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,q if mode=='QUATERNION' else q.to_euler(mode))
         end=max(2,math.ceil(duration*fps))
@@ -149,6 +149,10 @@ def dance(context):
             pulse=(1-math.cos(2*t))/2
             pulse=min(1.35,pulse*(1+.3*accent))
             phrase=math.sin(t/8)
+            if s.dance_style=='AMAPIANO': sway*=.65; pulse*=.85
+            elif s.dance_style=='HIP_HOP': sway=.65*sway+.35*math.sin(t/2)
+            elif s.dance_style=='DANCEHALL': sway=.7*sway+.3*math.sin(2*t)
+            elif s.dance_style=='SLOW_GROOVE': sway=math.sin(t/2); pulse=(1-math.cos(t))/2
             variation=.85+.15*math.cos(t/16)
             fade=min(1,(frame-1)/max(1,fps*.3),(end-frame)/max(1,fps*.3))
             sway*=fade; pulse*=fade
@@ -167,8 +171,8 @@ def dance(context):
                 # Lower arms from rest using actual outward bone direction.
                 direction=bones['upperarm01.'+side].bone.tail_local-bones['upperarm01.'+side].bone.head_local
                 outward=1 if direction.x>=0 else -1
-                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*(45+12*a*pulse),sign*12*a*phrase*fade)
-                rotate('lowerarm01.'+side,frame,-25*a-18*a*sign*sway,0,sign*8*a*pulse)
+                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*12*a*pulse,sign*12*a*phrase*fade,base_y=outward*45)
+                rotate('lowerarm01.'+side,frame,-18*a*sign*sway,0,sign*8*a*pulse,base_x=-25*a)
                 rotate('wrist.'+side,frame,5*a*sway,0,sign*7*a*pulse)
         action=bpy.data.actions.new('FIGDEN Continuous '+s.dance_style)
         action.use_fake_user=True
