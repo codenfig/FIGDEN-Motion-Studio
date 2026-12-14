@@ -86,6 +86,24 @@ class FIGDEN_OT_library_load(bpy.types.Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
+class FIGDEN_OT_rate_motion(bpy.types.Operator):
+    bl_idname='figden.rate_motion'
+    bl_label='Rate Learned Motion'
+    asset:bpy.props.StringProperty()
+    rating:bpy.props.IntProperty(min=-1,max=1)
+    def execute(self,context):
+        try:
+            meta=next(m for m in entries() if m['asset']==self.asset)
+            meta['preference']=max(-10,min(10,int(meta.get('preference',0))+self.rating))
+            path=directory()/(Path(self.asset).stem+'.json')
+            temp=path.with_suffix('.tmp')
+            temp.write_text(json.dumps(meta,indent=2),encoding='utf-8')
+            os.replace(temp,path)
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
 class FIGDEN_PT_library(bpy.types.Panel):
     bl_label='Persistent Motion Library'
     bl_idname='FIGDEN_PT_library'
@@ -108,6 +126,9 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.prop(s,'audio_path')
         layout.operator('figden.library_choreography',icon='ACTION')
         layout.operator('figden.correct_learned_feet')
+        row=layout.row(align=True)
+        row.operator('figden.library_archive',text='Backup').save=True
+        row.operator('figden.library_archive',text='Restore').save=False
         layout.prop(s,'library_search')
         try:
             assets=entries()
@@ -118,7 +139,12 @@ class FIGDEN_PT_library(bpy.types.Panel):
                 box.label(text=item['name'])
                 box.label(text=f"{item['category']} | {item['seconds']:.1f}s | {item['bpm']:.0f} BPM")
                 box.operator('figden.library_load',icon='IMPORT').asset=item['asset']
+                row=box.row(align=True)
+                for rating,label in [(1,'Prefer'),(-1,'Less often')]:
+                    op=row.operator('figden.rate_motion',text=label)
+                    op.asset=item['asset']; op.rating=rating
+                box.label(text=f"Preference: {item.get('preference',0)}")
         except Exception as exc:
             layout.label(text=str(exc),icon='ERROR')
 
-CLASSES=(FIGDEN_OT_library_save,FIGDEN_OT_library_load,FIGDEN_PT_library)
+CLASSES=(FIGDEN_OT_library_save,FIGDEN_OT_library_load,FIGDEN_OT_rate_motion,FIGDEN_PT_library)
