@@ -2,7 +2,6 @@
 import bpy
 import math
 from mathutils import Quaternion, Vector
-from bpy_extras.anim_utils import action_get_channelbag_for_slot
 from .procedural import PRESETS, MOTION_ITEMS
 
 def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
@@ -36,7 +35,9 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
     action.use_fake_user = True
     axes = {'X':Vector((1,0,0)), 'Y':Vector((0,1,0)), 'Z':Vector((0,0,1))}
     try:
-        ad.action = action
+        action_slot = action.slots.new(id_type='OBJECT', name=rig.name)
+        bag = action.layers.new('Motion').strips.new(type='KEYFRAME').channelbag(action_slot, ensure=True)
+        samples = {}
         frame = 1
         for tracks,span in prepared:
             offsets = {n:(axis,angles) for n,axis,angles in tracks}
@@ -47,21 +48,25 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25):
                     axis,angles = offsets.get(n,('X',(0,0,0,0,0)))
                     q = Quaternion(axes[axis],math.radians(angles[i])*intensity)
                     if bone.rotation_mode == 'QUATERNION':
-                        bone.rotation_quaternion = q
+                        values = q
                         path = 'rotation_quaternion'
                     else:
-                        bone.rotation_euler = q.to_euler(bone.rotation_mode)
+                        values = q.to_euler(bone.rotation_mode)
                         path = 'rotation_euler'
-                    if not bone.keyframe_insert(path,frame=at,group=n):
-                        raise RuntimeError('Keyframe failed: '+n)
+                    data_path = bone.path_from_id(path)
+                    for index,value in enumerate(values):
+                        samples.setdefault((data_path,index),[]).extend((at,value))
             frame += span+max(1,round(transition*fps))
-        bag = action_get_channelbag_for_slot(action,ad.action_slot)
-        if bag is None:
-            raise RuntimeError('Missing action channels')
-        for curve in bag.fcurves:
+        for (path,index),coords in samples.items():
+            curve = bag.fcurves.new(path,index=index)
+            curve.keyframe_points.add(len(coords)//2)
+            curve.keyframe_points.foreach_set('co',coords)
             for key in curve.keyframe_points:
                 key.interpolation = 'BEZIER'
                 key.handle_left_type = key.handle_right_type = 'AUTO_CLAMPED'
+            curve.update()
+        ad.action = action
+        ad.action_slot = action_slot
         scene.frame_start = 1
         scene.frame_end = frame-max(1,round(transition*fps))
         scene.frame_set(1)
