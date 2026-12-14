@@ -38,7 +38,7 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
                 energy=dynamics[min(len(dynamics)-1,int(cursor/dt))]
                 def score(m):
                     speed=tempo/m['bpm']
-                    return abs(math.log(speed))+.25*(m['asset']==last)+.2*abs(m.get('energy',.5)-min(1,energy))
+                    return abs(math.log(speed))+.25*(m['asset']==last)+.2*abs(m.get('energy',.5)-min(1,energy))-.04*max(-10,min(10,m.get('preference',0)))
                 chosen=min(candidates,key=score)
                 key=chosen['asset']
                 if key not in cache:
