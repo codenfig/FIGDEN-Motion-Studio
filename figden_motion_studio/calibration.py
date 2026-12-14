@@ -105,7 +105,13 @@ class FIGDEN_OT_recognize(bpy.types.Operator):
                 raise ValueError('Select installed Rhubarb executable and audio file')
             with tempfile.TemporaryDirectory() as tmp:
                 output=os.path.join(tmp,'cues.json')
-                proc=subprocess.run([exe,'-f','json','-o',output,audio],capture_output=True,text=True,timeout=180)
+                args=[exe,'-f','json','-o',output]
+                if s.lip_transcript:
+                    transcript=bpy.path.abspath(s.lip_transcript)
+                    if not os.path.isfile(transcript):
+                        raise ValueError('Transcript file not found')
+                    args.extend(['-d',transcript])
+                proc=subprocess.run(args+[audio],capture_output=True,text=True,timeout=180)
                 if proc.returncode:
                     raise ValueError(proc.stderr[-500:])
                 with open(output,encoding='utf-8') as f:
@@ -169,6 +175,7 @@ class FIGDEN_PT_pending(bpy.types.Panel):
         col.operator('figden.lock_feet')
         col.prop(s,'audio_path')
         col.prop(s,'rhubarb_path')
+        col.prop(s,'lip_transcript')
         col.operator('figden.recognize_mouth')
         col.operator('figden.beat_markers')
 
