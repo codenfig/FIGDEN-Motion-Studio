@@ -48,6 +48,8 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             previous={}
             eulers={}
             last=-1
+            anchor0=None
+            travel=Vector((0,0,0))
             for item in frames:
                 t=float(item['time'])
                 if not math.isfinite(t) or t<0 or t<=last: raise ValueError('Invalid timestamps')
@@ -58,6 +60,15 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     x,y,z,v=pts[i]
                     if v<.55 or not all(math.isfinite(a) for a in (x,y,z,v)): return None
                     return Vector((x,z,-y))
+                anchor=item.get('anchor')
+                root=bones.get('root')
+                if root and not root.parent and anchor and len(anchor)==3 and all(math.isfinite(v) for v in anchor) and anchor[2]>.01:
+                    if anchor0 is None: anchor0=anchor
+                    height=max(b.head_local.z for b in rig.data.bones)-min(b.head_local.z for b in rig.data.bones)
+                    delta=Vector(((anchor[0]-anchor0[0])*height*.3/anchor0[2],0,-(anchor[1]-anchor0[1])*height*.3/anchor0[2]))
+                    travel=travel.lerp(delta,.35)
+                    local=root.bone.matrix_local.to_3x3().inverted() @ travel
+                    for i,v in enumerate(local): tracks.setdefault((root.path_from_id('location'),i),[]).extend((1+t*fps,v))
                 desired={}
                 for n in torso+list(MAP):
                     if n in torso:
@@ -121,10 +132,16 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             action.use_fake_user=True
             action['figden_source']='video_pose'
             old=s.motion
+            old_bpm=s.library_bpm
             s.motion=action.name
-            if 'FINISHED' not in bpy.ops.figden.library_save():
-                s.motion=old
-                raise ValueError('Persistent save failed')
+            try:
+                bpm=data.get('bpm')
+                if isinstance(bpm,(int,float)) and math.isfinite(bpm) and 30<=bpm<=300: s.library_bpm=bpm
+                if 'FINISHED' not in bpy.ops.figden.library_save():
+                    s.motion=old
+                    raise ValueError('Persistent save failed')
+            finally:
+                s.library_bpm=old_bpm
             self.report({'INFO'},'Learned motion saved; source video not copied')
             return {'FINISHED'}
         except Exception as exc:
