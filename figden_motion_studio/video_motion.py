@@ -43,6 +43,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             bag=action.layers.new('Video Motion').strips.new(type='KEYFRAME').channelbag(slot,ensure=True)
             tracks={}
             previous={}
+            eulers={}
             last=-1
             for item in frames:
                 t=float(item['time'])
@@ -72,12 +73,16 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     local=rest.inverted() @ world if not bone.parent else rest.inverted() @ bone.parent.bone.matrix_local.to_quaternion() @ parent_pose.inverted() @ world
                     if n in previous: local=previous[n].slerp(local,.45)
                     previous[n]=local
-                    desired[n]=world
+                    desired[n]=(parent_pose @ bone.parent.bone.matrix_local.to_quaternion().inverted() @ rest @ local) if bone.parent else rest @ local
                     prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
-                    value=local if prop=='rotation_quaternion' else local.to_euler(bone.rotation_mode)
+                    if prop=='rotation_quaternion':
+                        value=local
+                    else:
+                        value=local.to_euler(bone.rotation_mode,eulers[n]) if n in eulers else local.to_euler(bone.rotation_mode)
+                        eulers[n]=value.copy()
                     for i,v in enumerate(value):
                         tracks.setdefault((bone.path_from_id(prop),i),[]).extend((1+t*fps,v))
-            if not tracks or min(len(v) for v in tracks.values())<4: raise ValueError('Insufficient visible motion')
+            if len(previous)!=len(bones) or not tracks or min(len(v) for v in tracks.values())<4: raise ValueError('Insufficient visible motion')
             for (path,index),coords in tracks.items():
                 curve=bag.fcurves.new(path,index=index)
                 curve.keyframe_points.add(len(coords)//2)
