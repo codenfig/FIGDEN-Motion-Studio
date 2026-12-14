@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,11),
+    'version':(0,9,12),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -33,6 +33,7 @@ from .performance import CLASSES as PERFORMANCE_CLASSES
 from .release_tools import CLASSES as RELEASE_CLASSES
 
 from .calibration import CLASSES as CALIBRATION_CLASSES
+from .locomotion import CLASSES as LOCOMOTION_CLASSES
 
 from .retarget import CLASSES as RETARGET_CLASSES
 
@@ -70,6 +71,10 @@ class FIGDEN_Settings(PropertyGroup):
     blink_interval: FloatProperty(name='Blink interval',default=4,min=.2,max=30)
     gaze_yaw: FloatProperty(name='Gaze yaw degrees',default=15,min=-35,max=35)
     gaze_pitch: FloatProperty(name='Gaze pitch degrees',default=0,min=-25,max=25)
+    foot_ground: FloatProperty(name='Ground Z',default=0)
+    foot_height: FloatProperty(name='Contact height tolerance',default=.12,min=.001,max=2)
+    foot_speed: FloatProperty(name='Contact speed (units/sec)',default=.25,min=.001,max=10)
+    foot_min_frames: bpy.props.IntProperty(name='Minimum contact frames',default=3,min=2,max=120)
     ik_influence: FloatProperty(name='IK influence',default=0,min=0,max=1)
     layer_weight: FloatProperty(name='Layer influence',default=1,min=0,max=1)
     audio_path: StringProperty(name='PCM WAV',subtype='FILE_PATH')
@@ -338,7 +343,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES
 
 def register():
     for cls in CLASSES:
