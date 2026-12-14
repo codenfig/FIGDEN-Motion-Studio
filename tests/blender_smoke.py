@@ -1,0 +1,48 @@
+"""Run with Blender --background --factory-startup --python-exit-code 1 --python tests/blender_smoke.py."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import bpy
+import figden_motion_studio as f
+f.register()
+try:
+    assert f.bl_info['version']==(1,0,0)
+    assert len(f.MOTION_ITEMS)==250
+    ids=[c.bl_idname for c in f.CLASSES if issubclass(c,bpy.types.Operator)]
+    assert len(ids)==len(set(ids))
+    for name in ids:
+        ns,op=name.split('.')
+        getattr(getattr(bpy.ops,ns),op).get_rna_type()
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete(use_global=False)
+    bpy.ops.object.armature_add()
+    rig=bpy.context.object
+    rig.name='FIGDEN Smoke Rig'
+    bpy.ops.object.mode_set(mode='EDIT')
+    bone=rig.data.edit_bones[0]
+    bone.name='head'
+    bone.head=(0,0,1)
+    bone.tail=(0,0,2)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    s=bpy.context.scene.figden_settings
+    s.character=rig
+    s.preset='HEAD_TURN'
+    s.duration=2
+    assert 'FINISHED' in bpy.ops.figden.generate_motion()
+    assert rig.animation_data.action is not None
+    s.studio_reactive='OFF'
+    s.studio_fog=False
+    s.studio_motion='STATIC'
+    assert 'FINISHED' in bpy.ops.figden.studio_build()
+    col=next(c for c in bpy.context.scene.collection.children if c.get('figden_studio_owned'))
+    assert len(col.objects)==10
+    assert 'FINISHED' in bpy.ops.figden.studio_build()
+    assert sum(bool(c.get('figden_studio_owned')) for c in bpy.context.scene.collection.children)==1
+    assert 'FINISHED' in bpy.ops.figden.studio_clear()
+    assert not any(c.get('figden_studio_owned') for c in bpy.context.scene.collection.children)
+    print('FIGDEN BLENDER SMOKE PASS')
+finally:
+    f.unregister()
+assert not hasattr(bpy.types.Scene,'figden_settings')
+f.register()
+f.unregister()
