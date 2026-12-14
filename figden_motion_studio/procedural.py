@@ -104,6 +104,30 @@ PRESETS.update({
     'BOW': ('Bow Gesture', [('spine03','X',(0,15,30,15,0)),('head','X',(0,10,20,10,0))]),
 })
 
+
+# Parameterized performance variations; not motion-capture recordings.
+for source in ('HEAD_NOD','BREATH','GROOVE','RAP','SWAY','JAW','WALK','RUN',
+               'SQUAT','JUMP','TWO_STEP','BOX','CLAP','CELEBRATE','SHOULDER','MIC','LOOK_UP','BOW'):
+    label, tracks = PRESETS[source]
+    for suffix, scale, profile in (
+        ('SOFT', .45, (0,1,1,1,0)),
+        ('MEDIUM', .75, (0,1,1,1,0)),
+        ('ACCENT', 1.0, (0,.45,1,.45,0)),
+        ('EARLY', .9, (0,1,.4,.2,0)),
+        ('LATE', .9, (0,.2,.4,1,0)),
+        ('DOUBLE', .85, (0,1,0,1,0)),
+    ):
+        PRESETS[source+'_'+suffix] = (label+' / '+suffix.title(), [
+            (bone, axis, tuple(round(a*scale*w,3) for a,w in zip(angles,profile)))
+            for bone,axis,angles in tracks])
+for side in ('L','R'):
+    for finger in range(1,6):
+        for suffix,angle in (('SOFT',25),('CURL',50),('PULSE',35)):
+            PRESETS[f'FINGER_{finger}_{side}_{suffix}'] = (
+                f'Finger {finger} {side} {suffix.title()}',
+                [(f'finger{finger}-{joint}.{side}','X',(0,angle,0 if suffix=='PULSE' else angle,angle,0))
+                 for joint in (1,2,3)])
+
 MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
 
 def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
