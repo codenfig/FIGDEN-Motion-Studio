@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,14),
+    'version':(0,9,15),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -41,6 +41,8 @@ from .retarget import CLASSES as RETARGET_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
     retarget_source: PointerProperty(name='Source armature',type=bpy.types.Object)
+    retarget_translation: BoolProperty(name='Transfer root travel',default=True)
+    retarget_travel_scale: FloatProperty(name='Travel scale',default=1,min=0,max=4)
     retarget_mapping: StringProperty(name='Target to source mapping JSON',default='{}')
     rhubarb_path: StringProperty(name='Rhubarb executable',subtype='FILE_PATH')
     favorites: StringProperty(name='Favorite preset IDs',default='')
