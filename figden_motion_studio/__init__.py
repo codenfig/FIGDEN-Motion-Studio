@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,17),
+    'version':(0,9,18),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -38,6 +38,7 @@ from .beat import CLASSES as BEAT_CLASSES
 from .dance import CLASSES as DANCE_CLASSES, STYLES
 from .mocap import CLASSES as MOCAP_CLASSES
 from .delivery import CLASSES as DELIVERY_CLASSES
+from .editor import CLASSES as EDITOR_CLASSES, FIGDEN_Clip
 
 from .retarget import CLASSES as RETARGET_CLASSES
 
@@ -87,6 +88,9 @@ class FIGDEN_Settings(PropertyGroup):
     travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
     choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
+    editor_clips: bpy.props.CollectionProperty(type=FIGDEN_Clip)
+    editor_index: bpy.props.IntProperty(default=0,min=0)
+    editor_repeat: BoolProperty(name='Repeat arrangement to soundtrack end',default=True)
     video_output: StringProperty(name='Video output',subtype='FILE_PATH',default='//FIGDEN-video.mp4')
     video_layout: EnumProperty(name='Video layout',items=[('LANDSCAPE','Landscape 1080p',''),('PORTRAIT','Portrait 1080p','')],default='LANDSCAPE')
     mocap_clips: StringProperty(name='Dance actions (semicolon separated)',default='')
@@ -364,9 +368,9 @@ class FIGDEN_PT_main(Panel):
         col.operator('figden.refresh_actions',icon='FILE_REFRESH')
         col.label(text=f'{len(bpy.data.actions)} actions loaded')
 
-CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
+CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES
 
 def register():
     for cls in CLASSES:
