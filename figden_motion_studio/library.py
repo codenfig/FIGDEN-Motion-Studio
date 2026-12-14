@@ -27,7 +27,18 @@ class FIGDEN_OT_library_save(bpy.types.Operator):
             target=root/(key+'.blend')
             fps=context.scene.render.fps/context.scene.render.fps_base
             bpy.data.libraries.write(str(target),{action},fake_user=True,compress=True)
-            meta={'schema':1,'name':action.name,'asset':target.name,'frames':hi-lo,'fps':fps,'seconds':(hi-lo)/fps,'category':s.library_category,'bpm':s.library_bpm}
+            from bpy_extras.anim_utils import action_get_channelbag_for_slot
+            import math
+            bag=action_get_channelbag_for_slot(action,slot)
+            rates=[]
+            for curve in bag.fcurves:
+                if 'rotation_' not in curve.data_path: continue
+                keys=curve.keyframe_points
+                for a,b in zip(keys,keys[1:]):
+                    delta=b.co.x-a.co.x
+                    if delta>0: rates.append(abs(b.co.y-a.co.y)*fps/delta)
+            energy=min(1,sum(rates)/max(1,len(rates))/3)
+            meta={'energy':energy,'schema':1,'name':action.name,'asset':target.name,'frames':hi-lo,'fps':fps,'seconds':(hi-lo)/fps,'category':s.library_category,'bpm':s.library_bpm}
             temp=root/(key+'.tmp')
             temp.write_text(json.dumps(meta,indent=2),encoding='utf-8')
             os.replace(temp,root/(key+'.json'))
@@ -91,6 +102,8 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.prop(s,'video_python')
         layout.operator('figden.video_direct',icon='FILE_MOVIE')
         layout.operator('figden.video_learn',icon='IMPORT')
+        layout.prop(s,'audio_path')
+        layout.operator('figden.library_choreography',icon='ACTION')
         layout.prop(s,'library_search')
         try:
             assets=entries()
