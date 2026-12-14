@@ -1,11 +1,11 @@
 """FIGDEN Motion Studio, Blender 4.5+ add-on."""
 bl_info = {
     'name':'FIGDEN Motion Studio',
-    'author':'FIGDEN',
+    'author':'Michael Baltazar Chambi',
     'version':(0,9,20),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
-    'description':'MPFB-compatible rigging tools and action-library architecture',
+    'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
 import bpy
@@ -351,6 +351,7 @@ class FIGDEN_PT_main(Panel):
     def draw(self,context):
         col=self.layout.column(align=True)
         s=context.scene.figden_settings
+        col.label(text='Made by Michael Baltazar Chambi')
         col.prop(s,'character')
         col.prop(s,'source_mesh')
         col.operator('figden.detect_character',icon='VIEWZOOM')
