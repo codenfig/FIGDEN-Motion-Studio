@@ -49,6 +49,13 @@ def dynamics_map(values,dt):
         accent.append(level)
     return [min(1.2,v/ref) for v in smooth],accent
 
+def energy_sections(values,dt,window=4.0):
+    """Coarse energy sections, not semantic verse/chorus recognition."""
+    size=max(1,round(window/dt))
+    levels=[sum(values[i:i+size])/len(values[i:i+size]) for i in range(0,len(values),size)]
+    reference=max(.0001,sorted(levels)[len(levels)//2])
+    return [('QUIET' if v<.65*reference else 'HIGH' if v>1.3*reference else 'MID') for v in levels]
+
 def dance(context):
     scene=context.scene
     s=scene.figden_settings
@@ -74,6 +81,7 @@ def dance(context):
     duration=s.duration
     local_tempos=None
     dynamics=None
+    sections=None
     path=bpy.path.abspath(s.audio_path)
     if s.dance_music:
         if not os.path.isfile(path):
@@ -84,6 +92,7 @@ def dance(context):
                 bpm=estimate_bpm(values,dt)
                 local_tempos,tempo_hop=tempo_map(values,dt,bpm)
                 dynamics,accents=dynamics_map(values,dt)
+                sections=energy_sections(values,dt)
                 onset=[0]+[max(0,b-a) for a,b in zip(values,values[1:])]
                 bins=max(1,round(60/bpm/dt))
                 phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
@@ -190,6 +199,8 @@ def dance(context):
         action['figden_dance_style']=s.dance_style
         if dynamics:
             action['figden_music_dynamics']=True
+            action['figden_energy_sections']=','.join(sections)
+            action['figden_section_seconds']=4.0
         if local_tempos:
             action['figden_local_tempos']=local_tempos
             action['figden_tempo_hop']=tempo_hop
