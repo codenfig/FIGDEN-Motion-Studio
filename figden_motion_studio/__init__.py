@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,1,0),
+    'version':(0,2,0),
     'blender':(4,3,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -16,6 +16,7 @@ from .motions import list_actions, assign_action, add_pose_keyframes
 
 class FIGDEN_Settings(PropertyGroup):
     character: PointerProperty(name='Character',type=bpy.types.Object)
+    source_mesh: PointerProperty(name='Binding Mesh',type=bpy.types.Object)
     motion: StringProperty(name='Action',default='')
     rig_result: StringProperty(default='No character detected')
 
@@ -29,6 +30,8 @@ class FIGDEN_OT_detect(Operator):
         if not obj:
             self.report({'WARNING'},'Select a character mesh or rig')
             return {'CANCELLED'}
+        if obj.type=='MESH':
+            s.source_mesh=obj
         s.character=rig or obj
         s.rig_result=('Rig: '+rig.name) if rig else ('Mesh: '+obj.name+' (unrigged)')
         self.report({'INFO'},s.rig_result)
@@ -53,6 +56,7 @@ class FIGDEN_OT_rig(Operator):
         except Exception as exc:
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
+        s.source_mesh=obj
         s.character=rig
         s.rig_result='Generated rig; weights NOT assigned'
         return {'FINISHED'}
@@ -68,6 +72,9 @@ class FIGDEN_OT_bind(Operator):
             return {'CANCELLED'}
         meshes=([obj] if obj and obj.type=='MESH' else
                 [x for x in rig.children_recursive if x.type=='MESH'])
+        source=context.scene.figden_settings.source_mesh
+        if source and source.type=='MESH':
+            meshes=[source]
         if not meshes:
             self.report({'ERROR'},'No mesh parented to rig; select mesh and rig')
             return {'CANCELLED'}
@@ -131,6 +138,27 @@ class FIGDEN_OT_refresh(Operator):
         self.report({'INFO'},f'{len(names)} Action(s) loaded')
         return {'FINISHED'}
 
+class FIGDEN_OT_validate(Operator):
+    bl_idname='figden.validate_rig'
+    bl_label='Validate Rig'
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'WARNING'},'No armature found')
+            return {'CANCELLED'}
+        mesh=s.source_mesh
+        deform={b.name for b in rig.data.bones if b.use_deform}
+        if mesh and mesh.type=='MESH':
+            bound=any(m.type=='ARMATURE' and m.object==rig for m in mesh.modifiers)
+            indices={g.index for g in mesh.vertex_groups if g.name in deform}
+            weighted=sum(any(g.group in indices and g.weight>0 for g in v.groups) for v in mesh.data.vertices)
+            s.rig_result=f'{len(deform)} deform bones; modifier={bound}; weighted {weighted}/{len(mesh.data.vertices)}'
+        else:
+            s.rig_result=f'{len(deform)} deform bones; select binding mesh to check weights'
+        self.report({'INFO'},s.rig_result)
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -141,12 +169,14 @@ class FIGDEN_PT_main(Panel):
         col=self.layout.column(align=True)
         s=context.scene.figden_settings
         col.prop(s,'character')
+        col.prop(s,'source_mesh')
         col.operator('figden.detect_character',icon='VIEWZOOM')
         col.label(text=s.rig_result[:64])
         col.separator()
         col.label(text='Rigging')
         col.operator('figden.create_rig',icon='ARMATURE_DATA')
         col.operator('figden.bind_mesh',icon='MOD_VERTEX_WEIGHT')
+        col.operator('figden.validate_rig')
         col.separator()
         col.label(text='Bone controls')
         col.operator('figden.pose_mode',icon='POSE_HLT')
@@ -160,7 +190,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_PT_main)
 
 def register():
     for cls in CLASSES:
