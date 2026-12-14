@@ -88,6 +88,7 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.prop(s,'library_category')
         layout.prop(s,'library_bpm')
         layout.operator('figden.library_save',icon='FILE_TICK')
+        layout.operator('figden.video_learn',icon='IMPORT')
         layout.prop(s,'library_search')
         try:
             assets=entries()
