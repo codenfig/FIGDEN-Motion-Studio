@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,8,8),
+    'version':(0,8,9),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -28,7 +28,18 @@ from .advanced import CLASSES as ADVANCED_CLASSES
 
 from .facial import CLASSES as FACIAL_CLASSES, EXPRESSIONS
 
+from .performance import CLASSES as PERFORMANCE_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    perf_lips: BoolProperty(name='Lip sync',default=False)
+    perf_lip_weight: FloatProperty(name='Lip sync influence',default=0.8,min=0,max=1)
+    perf_expression: BoolProperty(name='Expression',default=True)
+    perf_expression_weight: FloatProperty(name='Expression influence',default=0.3,min=0,max=1)
+    perf_blink: BoolProperty(name='Blink',default=True)
+    perf_blink_weight: FloatProperty(name='Blink influence',default=1,min=0,max=1)
+    perf_gaze: BoolProperty(name='Gaze',default=True)
+    perf_gaze_weight: FloatProperty(name='Gaze influence',default=0.7,min=0,max=1)
+
     face_backend: EnumProperty(name='Facial backend',items=[('AUTO','Automatic','Prefer mapped shapes'),('BONES','MPFB Bones','Experimental bone offsets'),('SHAPES','Shape Keys','Use mapped targets')],default='AUTO')
     face_mesh: PointerProperty(name='Facial mesh',type=bpy.types.Object)
     face_mapping: StringProperty(name='Shape key mapping JSON',default='{"A":"A","B":"B","C":"C","D":"D","E":"E","F":"F","G":"G","H":"H","Smile":"Smile","Frown":"Frown","Surprise":"Surprise","Anger":"Anger","Sadness":"Sadness","Blink":"Blink"}')
@@ -305,7 +316,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES
 
 def register():
     for cls in CLASSES:
