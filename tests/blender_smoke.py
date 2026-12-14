@@ -56,6 +56,33 @@ try:
     assert sum(bool(c.get('figden_studio_owned')) for c in bpy.context.scene.collection.children)==1
     assert 'FINISHED' in bpy.ops.figden.studio_clear()
     assert not any(c.get('figden_studio_owned') for c in bpy.context.scene.collection.children)
+    # Exercise guided preparation with a bound synthetic mesh.
+    import tempfile
+    bpy.ops.mesh.primitive_cube_add(size=0.4,location=(0,0,1))
+    mesh=bpy.context.object
+    mod=mesh.modifiers.new('Smoke binding','ARMATURE')
+    mod.object=rig
+    group=mesh.vertex_groups.new(name='head')
+    group.add(list(range(len(mesh.data.vertices))),1.0,'REPLACE')
+    s.creative_source='EXISTING'
+    s.dance_music=True
+    s.audio_path=''
+    with tempfile.TemporaryDirectory() as tmp:
+        s.video_output=str(Path(tmp)/'smoke.mp4')
+        assert 'FINISHED' in bpy.ops.figden.prepare_video()
+        scene=bpy.context.scene
+        assert scene.camera is not None
+        assert scene.render.image_settings.file_format=='FFMPEG'
+        assert scene.render.ffmpeg.codec=='H264'
+        assert scene.render.ffmpeg.audio_codec=='AAC'
+        from figden_motion_studio.delivery import inspect
+        assert not inspect(bpy.context)[2]['errors']
+        for fmt in ('FBX','GLB'):
+            path=Path(tmp)/('character.'+fmt.lower())
+            assert 'FINISHED' in bpy.ops.figden.export_character(filepath=str(path),format=fmt)
+            assert path.stat().st_size>0
+        assert 'FINISHED' in bpy.ops.figden.studio_clear()
+    print('FIGDEN GUIDED PREPARATION AND EXPORT PASS')
     print('FIGDEN BLENDER SMOKE PASS')
 finally:
     f.unregister()
