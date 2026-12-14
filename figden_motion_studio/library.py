@@ -109,7 +109,7 @@ class FIGDEN_PT_library(bpy.types.Panel):
     bl_idname='FIGDEN_PT_library'
     bl_space_type='VIEW_3D'
     bl_region_type='UI'
-    bl_category='FIGDEN Library'
+    bl_category='FIGDEN'
     def draw(self,context):
         s=context.scene.figden_settings
         layout=self.layout
