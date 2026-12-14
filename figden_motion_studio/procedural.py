@@ -128,6 +128,33 @@ for side in ('L','R'):
                 [(f'finger{finger}-{joint}.{side}','X',(0,angle,0 if suffix=='PULSE' else angle,angle,0))
                  for joint in (1,2,3)])
 
+
+# 14 bilateral gesture families, three intensity variants each (84 presets).
+for side in ('L','R'):
+    sign = 1 if side == 'L' else -1
+    families = {
+        'REACH': [('upperarm01','X',(0,30,70,40,0)),('lowerarm01','X',(0,20,10,20,0))],
+        'SALUTE': [('upperarm01','Z',(0,45*sign,65*sign,45*sign,0)),('lowerarm01','X',(0,65,95,65,0))],
+        'PUSH': [('upperarm01','X',(0,25,65,25,0)),('lowerarm01','X',(0,65,5,65,0))],
+        'PULL': [('upperarm01','X',(0,65,25,10,0)),('lowerarm01','X',(0,10,70,45,0))],
+        'THROW': [('upperarm01','X',(0,-35,85,35,0)),('lowerarm01','X',(0,85,10,25,0))],
+        'BECKON': [('upperarm01','X',(0,30,30,30,0)),('lowerarm01','X',(0,45,80,45,0)),('wrist','X',(0,10,35,10,0))],
+        'SHRUG': [('clavicle','Z',(0,8*sign,18*sign,8*sign,0)),('upperarm01','Z',(0,10*sign,25*sign,10*sign,0))],
+        'ARM_SWING': [('upperarm01','X',(0,45,0,-45,0)),('lowerarm01','X',(0,15,25,15,0))],
+        'ELBOW_PUMP': [('upperarm01','X',(0,15,-25,15,0)),('lowerarm01','X',(0,65,85,65,0))],
+        'SIDE_STEP': [('upperleg01','Z',(0,20*sign,30*sign,10*sign,0)),('lowerleg01','X',(0,20,10,25,0))],
+        'KNEE_LIFT': [('upperleg01','X',(0,30,65,30,0)),('lowerleg01','X',(0,-35,-75,-35,0))],
+        'HEEL_LIFT': [('foot','X',(0,15,30,15,0)),('lowerleg01','X',(0,-10,-20,-10,0))],
+        'KICK': [('upperleg01','X',(0,25,65,20,0)),('lowerleg01','X',(0,-65,-5,-35,0))],
+        'SIDE_LEAN': [('upperleg01','Z',(0,8*sign,15*sign,8*sign,0)),('clavicle','Z',(0,-8*sign,-15*sign,-8*sign,0))],
+    }
+    for family, tracks in families.items():
+        for suffix, scale in (('SOFT',.45),('NORMAL',.75),('STRONG',1.0)):
+            PRESETS[f'{family}_{side}_{suffix}'] = (
+                f'{family.replace("_"," ").title()} {side} / {suffix.title()}',
+                [(bone+'.'+side,axis,tuple(a*scale for a in angles))
+                 for bone,axis,angles in tracks])
+
 MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
 
 def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
