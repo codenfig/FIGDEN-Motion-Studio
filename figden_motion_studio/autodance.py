@@ -37,6 +37,12 @@ class FIGDEN_OT_autodance(bpy.types.Operator):
             op=bpy.ops.figden.library_choreography if learned else bpy.ops.figden.real_dance
             if 'FINISHED' not in op():
                 raise ValueError('AutoDance generation failed; inspect preceding error')
+            if s.autodance_foot_lock:
+                try:
+                    if 'FINISHED' not in bpy.ops.figden.dynamic_foot_lock():
+                        self.report({'WARNING'},'Dance generated; foot correction unavailable')
+                except RuntimeError:
+                    self.report({'WARNING'},'Dance generated; calibrate IK before foot correction')
             self.report({'INFO'},'AutoDance generated using '+('learned motion matching' if learned else 'procedural choreography'))
             return {'FINISHED'}
         except Exception as exc:
@@ -53,7 +59,7 @@ class FIGDEN_PT_autodance(bpy.types.Panel):
     def draw(self,context):
         s=context.scene.figden_settings
         l=self.layout
-        for p in ('character','audio_path','autodance_source','library_category','autodance_auto_style','dance_style','intensity','dance_volume'):
+        for p in ('character','audio_path','autodance_source','library_category','autodance_auto_style','dance_style','intensity','dance_volume','autodance_foot_lock'):
             l.prop(s,p)
         l.operator('figden.autodance',icon='PLAY')
         l.operator('figden.fast_preview')
