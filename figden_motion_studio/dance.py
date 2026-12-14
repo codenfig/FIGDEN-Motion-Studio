@@ -1,0 +1,183 @@
+"""Continuous procedural dance and soundtrack playback for MPFB."""
+import bpy
+import math
+import os
+import wave
+from mathutils import Vector, Quaternion, Euler
+from .advanced import rig_for
+from .audio import envelope, estimate_bpm
+
+STYLES={
+ 'AFROBEATS':(1,.9,1,1), 'HIP_HOP':(.8,1.2,.8,1.2),
+ 'AMAPIANO':(.8,.65,1.25,1.1), 'DANCEHALL':(1.2,.8,.8,1),
+ 'POP':(.65,1.2,.85,.8), 'SLOW_GROOVE':(.65,.55,.45,.5),
+ 'FREESTYLE':(1,1,1,1), 'STAGE':(.5,1.1,.4,.65)}
+TAG='FIGDEN Dance Soundtrack'
+
+def dance(context):
+    scene=context.scene
+    s=scene.figden_settings
+    rig=rig_for(context)
+    if rig.data.pose_position!='POSE':
+        raise ValueError('Use Pose Position')
+    ad=rig.animation_data_create()
+    if ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks):
+        raise ValueError('Exit NLA tweak mode and mute active NLA tracks')
+    if any(c.type=='IK' and not c.mute and c.influence>0 for b in rig.pose.bones for c in b.constraints):
+        raise ValueError('Disable existing IK and remove dynamic locks first')
+    names=['root','spine05','spine03','spine01','head']
+    for side in ('L','R'):
+        names.extend(n+'.'+side for n in ('upperleg01','lowerleg01','foot','clavicle','upperarm01','lowerarm01','wrist'))
+    if any(n not in rig.pose.bones for n in names):
+        raise ValueError('Native MPFB dance bones missing')
+    bones={n:rig.pose.bones[n] for n in names}
+    if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
+        raise ValueError('Use Euler or quaternion rotation modes')
+    fps=scene.render.fps/scene.render.fps_base
+    bpm=s.bpm
+    phase=s.beat_phase
+    duration=s.duration
+    path=bpy.path.abspath(s.audio_path)
+    if s.dance_music:
+        if not os.path.isfile(path):
+            raise ValueError('Select a music file')
+        if s.beat_analyze_audio:
+            try:
+                values,dt=envelope(path)
+                bpm=estimate_bpm(values,dt)
+                onset=[0]+[max(0,b-a) for a,b in zip(values,values[1:])]
+                bins=max(1,round(60/bpm/dt))
+                phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
+            except (wave.Error,ValueError) as exc:
+                raise ValueError('Automatic tempo requires PCM WAV; disable audio analysis and enter BPM manually: '+str(exc))
+        sound=bpy.data.sounds.load(path,check_existing=True)
+        # Sequencer determines duration for compressed audio too.
+        editor=scene.sequence_editor_create()
+        channel=max((x.channel for x in editor.strips),default=0)+1
+        if channel>128:
+            raise ValueError('No free sequencer channel')
+        strip=editor.strips.new_sound(name=TAG,filepath=path,channel=channel,frame_start=1)
+        duration=strip.frame_final_duration/fps
+    else:
+        strip=None
+    action=None
+    old,slot=ad.action,ad.action_slot
+    timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.sync_mode)
+    try:
+        if not 0<duration<=1800:
+            raise ValueError('Dance duration must be between 0 and 1800 seconds')
+        h,a,f,b=STYLES[s.dance_style]
+        h*=s.dance_hip; a*=s.dance_arms; f*=s.dance_feet; b*=s.dance_bounce
+        energy=s.intensity
+        height=max(x.head_local.z for x in rig.data.bones)-min(x.head_local.z for x in rig.data.bones)
+        rest={n:bone.bone.matrix_local.to_quaternion() for n,bone in bones.items()}
+        samples={}
+        def add(n,prop,frame,values):
+            for i,v in enumerate(values):
+                samples.setdefault((bones[n].path_from_id(prop),i),[]).extend((frame,v))
+        def rotate(n,frame,x,y,z):
+            q=rest[n].inverted() @ Euler(tuple(math.radians(v*energy) for v in (x,y,z)),'XYZ').to_quaternion() @ rest[n]
+            mode=bones[n].rotation_mode
+            add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,q if mode=='QUATERNION' else q.to_euler(mode))
+        end=max(2,math.ceil(duration*fps))
+        step=max(1,math.floor(fps*60/bpm/8))
+        frames=list(range(1,end,step))+[end]
+        for frame in frames:
+            beat=((frame-1)/fps-phase)*bpm/60
+            t=math.pi*beat
+            sway=math.sin(t)
+            pulse=(1-math.cos(2*t))/2
+            phrase=math.sin(t/8)
+            fade=min(1,(frame-1)/max(1,fps*.3),(end-frame)/max(1,fps*.3))
+            sway*=fade; pulse*=fade
+            rotate('root',frame,0,3*h*sway,5*h*sway)
+            add('root','location',frame,rest['root'].inverted() @ Vector((height*.025*h*sway*energy,0,-height*.018*b*pulse*energy)))
+            rotate('spine05',frame,4*b*pulse,-5*h*sway,-5*h*sway)
+            rotate('spine03',frame,5*b*pulse,6*h*sway,9*h*sway)
+            rotate('spine01',frame,-3*b*pulse,3*h*sway,5*h*sway)
+            rotate('head',frame,6*b*pulse,-3*h*sway,-5*h*sway)
+            for side,sign in (('L',1),('R',-1)):
+                lift=max(0,sign*sway)
+                rotate('upperleg01.'+side,frame,-12*f*lift-5*b*pulse,sign*(3+6*f*lift),0)
+                rotate('lowerleg01.'+side,frame,8*b*pulse+25*f*lift,0,0)
+                rotate('foot.'+side,frame,-8*b*pulse-12*f*lift,0,0)
+                rotate('clavicle.'+side,frame,0,sign*4*a*pulse,sign*4*a*sway)
+                # Lower arms from rest using actual outward bone direction.
+                direction=bones['upperarm01.'+side].bone.tail_local-bones['upperarm01.'+side].bone.head_local
+                outward=1 if direction.x>=0 else -1
+                rotate('upperarm01.'+side,frame,12*a*sign*sway,outward*(45+12*a*pulse),sign*12*a*phrase*fade)
+                rotate('lowerarm01.'+side,frame,-25*a-18*a*sign*sway,0,sign*8*a*pulse)
+                rotate('wrist.'+side,frame,5*a*sway,0,sign*7*a*pulse)
+        action=bpy.data.actions.new('FIGDEN Continuous '+s.dance_style)
+        action.use_fake_user=True
+        newslot=action.slots.new(id_type='OBJECT',name=rig.name)
+        bag=action.layers.new('Dance').strips.new(type='KEYFRAME').channelbag(newslot,ensure=True)
+        for (path,index),coords in samples.items():
+            curve=bag.fcurves.new(path,index=index)
+            curve.keyframe_points.add(len(coords)//2)
+            curve.keyframe_points.foreach_set('co',coords)
+            for key in curve.keyframe_points:
+                key.interpolation='BEZIER'
+                key.handle_left_type=key.handle_right_type='AUTO_CLAMPED'
+            curve.update()
+        action['figden_dance_bpm']=bpm
+        action['figden_dance_style']=s.dance_style
+        if old: old.use_fake_user=True
+        ad.action=action
+        ad.action_slot=newslot
+        scene.frame_start=1
+        scene.frame_end=end
+        scene.frame_set(1)
+        if strip:
+            strip.volume=s.dance_volume
+            strip.mute=False
+            scene.sync_mode='AUDIO_SYNC'
+            for other in list(editor.strips):
+                if other!=strip and other.get('figden_dance_audio',False):
+                    editor.strips.remove(other)
+            strip['figden_dance_audio']=True
+        s.motion=action.name
+        s.bpm=bpm
+        s.beat_phase=phase
+        return action
+    except Exception:
+        ad.action=old
+        if old and slot: ad.action_slot=slot
+        if action: bpy.data.actions.remove(action)
+        if strip: editor.strips.remove(strip)
+        scene.frame_start,scene.frame_end=timeline[:2]
+        scene.sync_mode=timeline[4]
+        scene.frame_set(timeline[2],subframe=timeline[3])
+        raise
+
+class FIGDEN_OT_real_dance(bpy.types.Operator):
+    bl_idname='figden.real_dance'
+    bl_label='Generate Continuous Dance'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        try:
+            action=dance(context)
+            self.report({'INFO'},'Created '+action.name)
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_PT_real_dance(bpy.types.Panel):
+    bl_label='Real Dance Studio (Experimental)'
+    bl_idname='FIGDEN_PT_real_dance'
+    bl_space_type='VIEW_3D'
+    bl_region_type='UI'
+    bl_category='FIGDEN'
+    def draw(self,context):
+        s=context.scene.figden_settings
+        for p in ('dance_style','intensity','dance_hip','dance_arms','dance_feet','dance_bounce','bpm','beat_phase','dance_music'):
+            self.layout.prop(s,p)
+        if s.dance_music:
+            for p in ('audio_path','beat_analyze_audio','dance_volume'):
+                self.layout.prop(s,p)
+        else:
+            self.layout.prop(s,'duration')
+        self.layout.operator('figden.real_dance')
+
+CLASSES=(FIGDEN_OT_real_dance,FIGDEN_PT_real_dance)
