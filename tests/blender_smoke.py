@@ -81,6 +81,20 @@ try:
             path=Path(tmp)/('character.'+fmt.lower())
             assert 'FINISHED' in bpy.ops.figden.export_character(filepath=str(path),format=fmt)
             assert path.stat().st_size>0
+        # Render a short real MP4 using CPU Cycles for headless CI.
+        scene.render.engine='CYCLES'
+        scene.cycles.device='CPU'
+        scene.cycles.samples=1
+        scene.render.resolution_x=128
+        scene.render.resolution_y=72
+        scene.render.resolution_percentage=100
+        scene.frame_start=1
+        scene.frame_end=4
+        scene.render.filepath=str(Path(tmp)/'render.mp4')
+        assert 'FINISHED' in bpy.ops.render.render(animation=True)
+        videos=list(Path(tmp).glob('render*.mp4'))
+        assert videos and all(v.stat().st_size>0 for v in videos)
+        print('FIGDEN REAL MP4 RENDER PASS')
         assert 'FINISHED' in bpy.ops.figden.studio_clear()
     print('FIGDEN GUIDED PREPARATION AND EXPORT PASS')
     print('FIGDEN BLENDER SMOKE PASS')
