@@ -2,6 +2,7 @@
 
 Made by Michael Baltazar Chambi
 
+- 1.0.0-rc.1: static checks, Blender smoke test, packaging and CI; results pending.
 - 0.9.20: stage, lights, cameras and render presets; runtime pending.
 - 0.9.19: natural speed, discovery and trimming; core tested.
 - 0.9.18: visual choreography editor.
