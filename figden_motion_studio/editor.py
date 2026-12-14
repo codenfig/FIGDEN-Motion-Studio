@@ -10,10 +10,12 @@ class FIGDEN_Clip(bpy.types.PropertyGroup):
     action: bpy.props.PointerProperty(type=bpy.types.Action)
     seconds: bpy.props.FloatProperty(name='Duration seconds',default=8,min=.1,max=120)
     speed: bpy.props.FloatProperty(name='Speed multiplier',default=1,min=.25,max=4)
+    source_start: bpy.props.FloatProperty(name='Source start offset (frames)',default=0,min=0)
+    source_end: bpy.props.FloatProperty(name='Source end offset (0 = end)',default=0,min=0)
     blend: bpy.props.FloatProperty(name='Incoming crossfade seconds',default=.5,min=0,max=5)
 
 def rows(s):
-    return [dict(action=c.action.name if c.action else '',seconds=c.seconds,speed=c.speed,blend=c.blend) for c in s.editor_clips]
+    return [dict(action=c.action.name if c.action else '',seconds=c.seconds,speed=c.speed,blend=c.blend,source_start=c.source_start,source_end=c.source_end) for c in s.editor_clips]
 
 def replace_rows(s,data):
     s.editor_clips.clear()
@@ -23,6 +25,8 @@ def replace_rows(s,data):
         c.seconds=row['seconds']
         c.speed=row['speed']
         c.blend=row['blend']
+        c.source_start=row.get('source_start',0)
+        c.source_end=row.get('source_end',0)
     s.editor_index=0
 
 def validated(context,data):
@@ -30,13 +34,19 @@ def validated(context,data):
         raise ValueError('Expected 1 to 1000 clips')
     rig=rig_for(context)
     for row in data:
-        if not isinstance(row,dict) or set(row)!={'action','seconds','speed','blend'} or not isinstance(row['action'],str):
+        if not isinstance(row,dict) or not {'action','seconds','speed','blend'}<=set(row)<= {'action','seconds','speed','blend','source_start','source_end'} or not isinstance(row['action'],str):
             raise ValueError('Invalid clip record')
         for key,lo,hi in [('seconds',.1,120),('speed',.25,4),('blend',0,5)]:
             v=row[key]
             if type(v) not in (int,float) or not math.isfinite(v) or not lo<=v<=hi:
                 raise ValueError('Invalid '+key)
-        clips_for(rig,[row['action']])
+        _,_,lo,hi=clips_for(rig,[row['action']])[0]
+        for key in ('source_start','source_end'):
+            v=row.get(key,0)
+            if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=hi-lo:
+                raise ValueError('Invalid '+key+' for '+row['action'])
+        if (row.get('source_end',0) or hi-lo)-row.get('source_start',0)<1:
+            raise ValueError('Source trim must span at least one frame')
     return data
 
 class FIGDEN_UL_clips(bpy.types.UIList):
@@ -60,15 +70,15 @@ class FIGDEN_OT_clip_edit(bpy.types.Operator):
                 rig=rig_for(context)
                 names=[]
                 for a in bpy.data.actions:
-                    if a.name.startswith('FIGDEN Retargeted'):
-                        try: clips_for(rig,[a.name])
-                        except ValueError: continue
-                        names.append(a.name)
-                if not names: raise ValueError('No compatible retargeted actions')
+                    try: clips_for(rig,[a.name])
+                    except ValueError: continue
+                    if not any(item.action==a for item in c): names.append(a.name)
+                if not names: raise ValueError('No new compatible bone Actions; existing clips are retained')
                 if len(c)+len(names)>1000: raise ValueError('Clip limit exceeded')
                 for name in names:
                     item=c.add()
                     item.action=bpy.data.actions[name]
+                    item.action.use_fake_user=True
                 s.editor_index=len(c)-1
             elif op=='ADD':
                 if len(c)>=1000: raise ValueError('Clip limit exceeded')
@@ -83,11 +93,14 @@ class FIGDEN_OT_clip_edit(bpy.types.Operator):
             elif op=='DUPLICATE':
                 if len(c)>=1000: raise ValueError('Clip limit exceeded')
                 a,sec,spd,blend=c[i].action,c[i].seconds,c[i].speed,c[i].blend
+                lo,hi=c[i].source_start,c[i].source_end
                 item=c.add()
                 item.action=a
                 item.seconds=sec
                 item.speed=spd
                 item.blend=blend
+                item.source_start=lo
+                item.source_end=hi
                 c.move(len(c)-1,i+1)
                 s.editor_index=i+1
             elif op in ('UP','DOWN'):
@@ -115,11 +128,11 @@ class FIGDEN_OT_clip_file(bpy.types.Operator):
             if self.save:
                 data=validated(context,rows(s))
                 with open(bpy.path.ensure_ext(path,'.json'),'x',encoding='utf8') as f:
-                    json.dump({'schema':1,'clips':data},f,indent=2)
+                    json.dump({'schema':2,'clips':data},f,indent=2)
             else:
                 if os.path.getsize(path)>2000000: raise ValueError('JSON too large')
                 with open(path,encoding='utf8') as f: data=json.load(f)
-                if not isinstance(data,dict) or data.get('schema')!=1: raise ValueError('Unsupported schema')
+                if not isinstance(data,dict) or data.get('schema') not in (1,2): raise ValueError('Unsupported schema')
                 replace_rows(s,validated(context,data.get('clips')))
             return {'FINISHED'}
         except Exception as exc:
@@ -169,10 +182,10 @@ class FIGDEN_PT_editor(bpy.types.Panel):
         row=self.layout.row(align=True)
         for op,icon in [('ADD','ADD'),('REMOVE','REMOVE'),('DUPLICATE','DUPLICATE'),('UP','TRIA_UP'),('DOWN','TRIA_DOWN')]:
             row.operator('figden.clip_edit',text='',icon=icon).operation=op
-        self.layout.operator('figden.clip_edit',text='Append Retargeted Actions').operation='DISCOVER'
+        self.layout.operator('figden.clip_edit',text='Append Compatible Actions').operation='DISCOVER'
         if 0<=s.editor_index<len(s.editor_clips):
             c=s.editor_clips[s.editor_index]
-            for p in ('action','seconds','speed','blend'): self.layout.prop(c,p)
+            for p in ('action','seconds','speed','source_start','source_end','blend'): self.layout.prop(c,p)
         self.layout.operator('figden.clip_jump')
         self.layout.prop(s,'editor_repeat')
         self.layout.prop(s,'dance_music')
