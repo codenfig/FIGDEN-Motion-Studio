@@ -101,6 +101,7 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.operator('figden.library_save',icon='FILE_TICK')
         layout.prop(s,'video_python')
         layout.operator('figden.video_direct',icon='FILE_MOVIE')
+        layout.operator('figden.video_batch',icon='FILE_FOLDER')
         layout.operator('figden.video_learn',icon='IMPORT')
         layout.prop(s,'audio_path')
         layout.operator('figden.library_choreography',icon='ACTION')
