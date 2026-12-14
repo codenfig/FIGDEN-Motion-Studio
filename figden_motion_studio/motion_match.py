@@ -32,13 +32,14 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
             cache={}
             cursor=0.
             last=None
+            usage={}
             while cursor<duration:
                 if len(plan)>=1000: raise ValueError('Song exceeds clip limit')
                 tempo=tempos[min(len(tempos)-1,int(cursor/hop))]
                 energy=dynamics[min(len(dynamics)-1,int(cursor/dt))]
                 def score(m):
                     speed=tempo/m['bpm']
-                    return abs(math.log(speed))+.25*(m['asset']==last)+.2*abs(m.get('energy',.5)-min(1,energy))-.04*max(-10,min(10,m.get('preference',0)))
+                    return abs(math.log(speed))+.45*(m['asset']==last)+.08*usage.get(m['asset'],0)+.2*abs(m.get('energy',.5)-min(1,energy))-.04*max(-10,min(10,m.get('preference',0)))
                 chosen=min(candidates,key=score)
                 key=chosen['asset']
                 if key not in cache:
@@ -48,12 +49,17 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
                     loaded.append(bpy.data.actions[s.motion])
                 action,_,lo,hi=clips_for(rig,[cache[key]])[0]
                 speed=max(.25,min(4,tempo/chosen['bpm']*chosen['fps']/fps))
-                length=min(8.,(hi-lo)/fps/speed)
+                available=(hi-lo)/fps/speed
+                beat_seconds=60/tempo
+                beats=min(16,math.floor(available/beat_seconds))
+                length=beats*beat_seconds if beats>=1 else available
+                length=min(length, max(2/fps,duration-cursor+.2))
                 if length<2/fps: raise ValueError('Learned clip too short')
                 blend=min(.2,length*.2) if plan else 0.
                 plan.append(dict(action=action.name,seconds=length*speed,speed=speed,blend=blend))
                 cursor+=length-blend
                 last=key
+                usage[key]=usage.get(key,0)+1
             replace_rows(s,validated(context,plan))
             s.editor_repeat=False
             s.dance_music=True
