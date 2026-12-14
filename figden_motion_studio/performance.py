@@ -4,7 +4,7 @@ import math
 from mathutils import Quaternion, Vector
 from .rigging import find_armature
 from .procedural import PRESETS
-from .facial import curves_action, bone_face_action, timed_cues, GROUPS
+from .facial import curves_action, bone_face_action, timed_cues, GROUPS, viseme_events
 
 PREFIX='FIGDEN Performance / '
 
@@ -59,18 +59,15 @@ class FIGDEN_OT_performance(bpy.types.Operator):
             span=max(4,round(s.duration*fps))
             end=start+span
             cues=timed_cues(bpy.path.abspath(s.phoneme_path)) if s.perf_lips else []
-            if cues and cues[-1][1]*fps>span:
+            if cues and (cues[-1][1]+s.lip_offset)*fps>span:
                 raise ValueError('Increase duration to cover phoneme cues')
             actions.append(('Body',body_action(rig,s,start,span),1.0))
             if cues:
-                events={start:{},end:{}}
-                for a,b,v in cues:
-                    x=start+round(a*fps)
-                    y=max(x+1,start+round(b*fps))
-                    events[x]={v:1} if v!='X' else {}
-                    if y-x>1:
-                        events[y-1]=events[x].copy()
-                    events[y]={}
+                if cues[0][0]+s.lip_offset<0:
+                    raise ValueError('Negative lip offset starts before performance; use standalone lip sync')
+                events=viseme_events(cues,start+s.lip_offset*fps,fps,s.lip_smoothing)
+                events.setdefault(start,{})
+                events.setdefault(end,{})
                 actions.append(('Lip Sync',bone_face_action(context,'FIGDEN Performance Lips',events,tuple(k for k in GROUPS if k!='X')),s.perf_lip_weight))
             if s.perf_expression:
                 events={start:{},start+span//4:{s.expression:1},start+3*span//4:{s.expression:1},end:{}}
