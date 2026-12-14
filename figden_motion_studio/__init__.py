@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,8,7),
+    'version':(0,8,8),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -29,6 +29,7 @@ from .advanced import CLASSES as ADVANCED_CLASSES
 from .facial import CLASSES as FACIAL_CLASSES, EXPRESSIONS
 
 class FIGDEN_Settings(PropertyGroup):
+    face_backend: EnumProperty(name='Facial backend',items=[('AUTO','Automatic','Prefer mapped shapes'),('BONES','MPFB Bones','Experimental bone offsets'),('SHAPES','Shape Keys','Use mapped targets')],default='AUTO')
     face_mesh: PointerProperty(name='Facial mesh',type=bpy.types.Object)
     face_mapping: StringProperty(name='Shape key mapping JSON',default='{"A":"A","B":"B","C":"C","D":"D","E":"E","F":"F","G":"G","H":"H","Smile":"Smile","Frown":"Frown","Surprise":"Surprise","Anger":"Anger","Sadness":"Sadness","Blink":"Blink"}')
     phoneme_path: StringProperty(name='Timed phoneme JSON',subtype='FILE_PATH')
