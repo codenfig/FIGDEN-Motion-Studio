@@ -32,7 +32,7 @@ Package the figden_motion_studio folder as a ZIP, install from disk in Blender A
 
 ## Status and licensing
 
-Earlier core features tested on Intel macOS. v0.9.20 studio runtime and cross-platform tests pending. No stable commercial release yet. Review applicable repository license, Blender GPL requirements (https://www.blender.org/about/license/) and third-party asset terms before distribution. No new license is declared here.
+Initial Linux CI smoke and packaging passed in [run 11](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/49286996086). Expanded regression and visual acceptance remain pending. Original FIGDEN source is [GPL-3.0-or-later](LICENSE.md), subject to [third-party compatibility review](docs/THIRD_PARTY.md). Full license text must accompany distribution. No stable commercial release yet.
 
 ![Architecture](docs/images/architecture.svg)
 
