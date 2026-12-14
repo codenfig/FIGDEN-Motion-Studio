@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,10),
+    'version':(0,9,11),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -54,6 +54,17 @@ class FIGDEN_Settings(PropertyGroup):
     face_backend: EnumProperty(name='Facial backend',items=[('AUTO','Automatic','Prefer mapped shapes'),('BONES','MPFB Bones','Experimental bone offsets'),('SHAPES','Shape Keys','Use mapped targets')],default='AUTO')
     face_mesh: PointerProperty(name='Facial mesh',type=bpy.types.Object)
     face_mapping: StringProperty(name='Shape key mapping JSON',default='{"A":"A","B":"B","C":"C","D":"D","E":"E","F":"F","G":"G","H":"H","Smile":"Smile","Frown":"Frown","Surprise":"Surprise","Anger":"Anger","Sadness":"Sadness","Blink":"Blink"}')
+    lip_jaw: FloatProperty(name='Jaw gain (signed)',default=1,min=-2,max=2)
+    lip_upper: FloatProperty(name='Upper lip gain',default=1,min=-2,max=2)
+    lip_lower: FloatProperty(name='Lower lip gain',default=1,min=-2,max=2)
+    lip_width: FloatProperty(name='Lip corner gain',default=1,min=-2,max=2)
+    lip_forward: FloatProperty(name='Lip protrusion gain',default=1,min=-2,max=2)
+    lip_tongue: FloatProperty(name='Tongue gain',default=1,min=-2,max=2)
+    lip_offset: FloatProperty(name='Lip timing offset (seconds)',default=0,min=-.5,max=.5)
+    lip_smoothing: FloatProperty(name='Transition seconds',default=.025,min=0.001,max=.1)
+    lip_preview: EnumProperty(name='Rhubarb shape',items=[(x,x,'Native Rhubarb mouth shape') for x in 'ABCDEFGHX'],default='A')
+    lip_profile: StringProperty(name='Calibration JSON',subtype='FILE_PATH')
+    lip_transcript: StringProperty(name='Dialogue text file',subtype='FILE_PATH')
     phoneme_path: StringProperty(name='Timed phoneme JSON',subtype='FILE_PATH')
     expression: EnumProperty(name='Expression',items=[(x,x,x) for x in EXPRESSIONS],default='Smile')
     blink_interval: FloatProperty(name='Blink interval',default=4,min=.2,max=30)
