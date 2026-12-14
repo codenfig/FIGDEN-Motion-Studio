@@ -1,0 +1,209 @@
+"""Timed phoneme/viseme and facial shape-key actions, plus bone gaze."""
+import bpy
+import json
+import math
+import re
+from mathutils import Quaternion, Vector
+from .rigging import find_armature
+
+GROUPS = {
+    'A':'AA AE AH AY AW', 'B':'B M P', 'C':'EH EY IH IY Y',
+    'D':'AO OW OY', 'E':'UH UW W', 'F':'F V',
+    'G':'L TH DH', 'H':'CH JH SH ZH S Z T D N K G R HH NG',
+    'X':'SIL SP PAU REST'
+}
+PHONEMES = {p:v for v,ps in GROUPS.items() for p in ps.split()}
+EXPRESSIONS = ('Smile','Frown','Surprise','Anger','Sadness','Blink')
+CHANNELS = tuple(GROUPS) + EXPRESSIONS
+
+def mapping(settings):
+    data=json.loads(settings.face_mapping)
+    if not isinstance(data,dict):
+        raise ValueError('Mapping must be a JSON object')
+    if any(k not in CHANNELS or not isinstance(v,str) or not v for k,v in data.items()):
+        raise ValueError('Map known channels to shape-key names')
+    if len(set(data.values()))!=len(data):
+        raise ValueError('Use distinct shape keys for each channel')
+    return data
+
+def face(context):
+    s=context.scene.figden_settings
+    mesh=s.face_mesh
+    if not mesh or mesh.type!='MESH' or not mesh.data.shape_keys:
+        raise ValueError('Select a facial mesh with expression/viseme shape keys')
+    return mesh.data.shape_keys
+
+def curves_action(owner,name,tracks,id_type):
+    if not tracks:
+        raise ValueError('No animation channels')
+    action=bpy.data.actions.new(name)
+    try:
+        slot=action.slots.new(id_type=id_type,name=owner.name)
+        bag=action.layers.new('Face').strips.new(type='KEYFRAME').channelbag(slot,ensure=True)
+        for (path,index),samples in tracks.items():
+            curve=bag.fcurves.new(path,index=index)
+            points=sorted(samples.items())
+            curve.keyframe_points.add(len(points))
+            curve.keyframe_points.foreach_set('co',[v for pair in points for v in pair])
+            for key in curve.keyframe_points:
+                key.interpolation='LINEAR'
+            curve.update()
+        action.use_fake_user=True
+        return action
+    except Exception:
+        bpy.data.actions.remove(action)
+        raise
+
+def shape_action(context,name,events,channels):
+    s=context.scene.figden_settings
+    keys=face(context)
+    m=mapping(s)
+    tracks={}
+    for channel in channels:
+        key=keys.key_blocks.get(m.get(channel,''))
+        if not key or key==keys.reference_key:
+            raise ValueError('Map a non-Basis shape key for '+channel)
+        tracks[(key.path_from_id('value'),0)]={frame:values.get(channel,0)*s.intensity for frame,values in events.items()}
+    action=curves_action(keys,name,tracks,'KEY')
+    s.motion=action.name
+    return action
+
+def timed_cues(path):
+    with open(path,encoding='utf-8') as f:
+        data=json.load(f)
+    raw=data.get('mouthCues',data.get('phonemes',[]))
+    cues=[]
+    last=0
+    for item in raw:
+        start,end=float(item['start']),float(item['end'])
+        token=str(item.get('phoneme',item.get('value',''))).upper()
+        if 'mouthCues' in data:
+            viseme=token if token in GROUPS else None
+        else:
+            viseme=PHONEMES.get(re.sub(r'[012]$','',token))
+        if not viseme or not math.isfinite(start) or not math.isfinite(end) or start<last or end<=start:
+            raise ValueError('Invalid or overlapping timed cue: '+token)
+        cues.append((start,end,viseme))
+        last=end
+    if not cues:
+        raise ValueError('No timed cues found')
+    return cues
+
+class FIGDEN_OT_visemes(bpy.types.Operator):
+    bl_idname='figden.phoneme_lipsync'
+    bl_label='Generate Timed Viseme Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            cues=timed_cues(bpy.path.abspath(s.phoneme_path))
+            fps=context.scene.render.fps/context.scene.render.fps_base
+            origin=context.scene.frame_current
+            events={origin:{}}
+            for start,end,v in cues:
+                a=origin+round(start*fps)
+                b=max(a+1,origin+round(end*fps))
+                events[a]={v:1} if v!='X' else {}
+                events[b]={}
+                if b-a>1:
+                    events[b-1]=events[a].copy()
+            action=shape_action(context,'FIGDEN Visemes',events,tuple(k for k in GROUPS if k!='X'))
+            self.report({'INFO'},'Created '+action.name+'; assign to facial shape keys in NLA')
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+class FIGDEN_OT_expression(bpy.types.Operator):
+    bl_idname='figden.facial_expression'
+    bl_label='Generate Expression Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            start=context.scene.frame_current
+            span=max(4,round(s.duration*context.scene.render.fps/context.scene.render.fps_base))
+            channel=s.expression
+            events={start:{},start+span//4:{channel:1},start+3*span//4:{channel:1},start+span:{}}
+            action=shape_action(context,'FIGDEN '+channel,events,(channel,))
+            self.report({'INFO'},'Created '+action.name)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+class FIGDEN_OT_blink(bpy.types.Operator):
+    bl_idname='figden.eye_blink'
+    bl_label='Generate Blink Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            fps=context.scene.render.fps/context.scene.render.fps_base
+            start=context.scene.frame_current
+            end=start+max(2,round(s.duration*fps))
+            events={start:{},end:{}}
+            for f in range(start+max(1,round(.5*fps)),end-1,max(3,round(s.blink_interval*fps))):
+                events[f]={}
+                events[f+1]={'Blink':1}
+                events[f+2]={}
+            action=shape_action(context,'FIGDEN Blink',events,('Blink',))
+            self.report({'INFO'},'Created '+action.name)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+class FIGDEN_OT_gaze(bpy.types.Operator):
+    bl_idname='figden.eye_gaze'
+    bl_label='Generate Eye Gaze Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            rig=find_armature(s.character or context.active_object)
+            if not rig or any(n not in rig.pose.bones for n in ('eye.L','eye.R')):
+                raise ValueError('Select MPFB rig with eye.L and eye.R')
+            start=context.scene.frame_current
+            span=max(4,round(s.duration*context.scene.render.fps/context.scene.render.fps_base))
+            tracks={}
+            for n in ('eye.L','eye.R'):
+                bone=rig.pose.bones[n]
+                if bone.rotation_mode=='AXIS_ANGLE':
+                    raise ValueError('Use Euler or quaternion eye rotation')
+                path=bone.path_from_id('rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler')
+                for frame,weight in ((start,0),(start+span//4,1),(start+3*span//4,1),(start+span,0)):
+                    q=Quaternion(Vector((0,0,1)),math.radians(s.gaze_yaw)*weight*s.intensity) @ Quaternion(Vector((1,0,0)),math.radians(s.gaze_pitch)*weight*s.intensity)
+                    vals=q if bone.rotation_mode=='QUATERNION' else q.to_euler(bone.rotation_mode)
+                    for i,value in enumerate(vals):
+                        tracks.setdefault((path,i),{})[frame]=value
+            action=curves_action(rig,'FIGDEN Gaze',tracks,'OBJECT')
+            s.motion=action.name
+            self.report({'INFO'},'Created gaze action; calibrate local eye axes')
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+class FIGDEN_PT_face(bpy.types.Panel):
+    bl_label='Facial Animation'
+    bl_idname='FIGDEN_PT_face'
+    bl_space_type='VIEW_3D'
+    bl_region_type='UI'
+    bl_category='FIGDEN'
+    def draw(self,context):
+        s=context.scene.figden_settings
+        col=self.layout.column()
+        col.prop(s,'face_mesh')
+        col.prop(s,'face_mapping')
+        col.prop(s,'phoneme_path')
+        col.operator('figden.phoneme_lipsync')
+        col.prop(s,'expression')
+        col.operator('figden.facial_expression')
+        col.prop(s,'blink_interval')
+        col.operator('figden.eye_blink')
+        col.prop(s,'gaze_yaw')
+        col.prop(s,'gaze_pitch')
+        col.operator('figden.eye_gaze')
+
+CLASSES=(FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_PT_face)
