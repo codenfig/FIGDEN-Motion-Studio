@@ -34,7 +34,11 @@ from .release_tools import CLASSES as RELEASE_CLASSES
 
 from .calibration import CLASSES as CALIBRATION_CLASSES
 
+from .retarget import CLASSES as RETARGET_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    retarget_source: PointerProperty(name='Source armature',type=bpy.types.Object)
+    retarget_mapping: StringProperty(name='Target to source mapping JSON',default='{}')
     rhubarb_path: StringProperty(name='Rhubarb executable',subtype='FILE_PATH')
     favorites: StringProperty(name='Favorite preset IDs',default='')
     favorites_only: BoolProperty(name='Favorites only',default=False)
@@ -323,7 +327,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES
 
 def register():
     for cls in CLASSES:
