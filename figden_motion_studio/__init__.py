@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,18),
+    'version':(0,9,19),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -84,7 +84,7 @@ class FIGDEN_Settings(PropertyGroup):
     foot_min_frames: bpy.props.IntProperty(name='Minimum contact frames',default=3,min=2,max=120)
     ik_influence: FloatProperty(name='IK influence',default=0,min=0,max=1)
     layer_weight: FloatProperty(name='Layer influence',default=1,min=0,max=1)
-    audio_path: StringProperty(name='PCM WAV',subtype='FILE_PATH')
+    audio_path: StringProperty(name='Audio file (WAV for tempo analysis)',subtype='FILE_PATH')
     travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
     choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
