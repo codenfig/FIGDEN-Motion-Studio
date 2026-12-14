@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,3,0),
+    'version':(0,4,0),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -14,11 +14,12 @@ from bpy.types import Operator, Panel, PropertyGroup
 from .rigging import detect_character, find_armature, create_basic_rig, attach_meshes
 from .motions import list_actions, assign_action, add_pose_keyframes
 
-from .procedural import head_turn
+from .procedural import head_turn, generate_motion, MOTION_ITEMS
 
 class FIGDEN_Settings(PropertyGroup):
     character: PointerProperty(name='Character',type=bpy.types.Object)
     source_mesh: PointerProperty(name='Binding Mesh',type=bpy.types.Object)
+    preset: EnumProperty(name='Motion',items=MOTION_ITEMS,default='HEAD_TURN')
     duration: FloatProperty(name='Duration (seconds)',default=4,min=0.25,max=60)
     intensity: FloatProperty(name='Intensity',default=0.7,min=0,max=1,subtype='FACTOR')
     loop: BoolProperty(name='Loop',default=True)
@@ -184,6 +185,25 @@ class FIGDEN_OT_generate(Operator):
         self.report({'INFO'},'Created '+action.name)
         return {'FINISHED'}
 
+class FIGDEN_OT_generate_motion(Operator):
+    bl_idname='figden.generate_motion'
+    bl_label='Generate Motion'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'ERROR'},'Select a character rig')
+            return {'CANCELLED'}
+        try:
+            action=generate_motion(context.scene,rig,s.preset,s.duration,s.intensity,s.loop,s.axis)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        s.motion=action.name
+        self.report({'INFO'},'Created '+action.name)
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -207,12 +227,14 @@ class FIGDEN_PT_main(Panel):
         col.operator('figden.pose_mode',icon='POSE_HLT')
         col.operator('figden.key_pose',icon='KEY_HLT')
         col.separator()
-        col.label(text='Procedural Motion: Head Turn')
+        col.label(text='Procedural Motion Library')
+        col.prop(s,'preset')
         col.prop(s,'duration')
         col.prop(s,'intensity')
         col.prop(s,'loop')
-        col.prop(s,'axis')
-        col.operator('figden.generate_head_turn')
+        if s.preset=='HEAD_TURN':
+            col.prop(s,'axis')
+        col.operator('figden.generate_motion')
         col.separator()
         col.label(text='Animation Actions')
         col.prop_search(s,'motion',bpy.data,'actions',text='Action')
@@ -222,7 +244,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_PT_main)
 
 def register():
     for cls in CLASSES:
