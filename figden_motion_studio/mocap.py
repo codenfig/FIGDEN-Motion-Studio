@@ -59,6 +59,7 @@ class FIGDEN_OT_mocap_discover(bpy.types.Operator):
 class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
     bl_idname='figden.mocap_sequence'
     bl_label='Generate Full Song Mocap Choreography'
+    use_editor:bpy.props.BoolProperty(default=False,options={'HIDDEN'})
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         scene=context.scene
@@ -82,7 +83,11 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 raise ValueError('Mute unrelated NLA tracks before generating')
             if any(c.type=='IK' and not c.mute and c.influence>0 for b in rig.pose.bones for c in b.constraints):
                 raise ValueError('Disable IK and remove dynamic locks first')
+            if self.use_editor:
+                from .editor import schedule
+                edited=schedule(context)
             names=[n.strip() for n in s.mocap_clips.split(';') if n.strip()]
+            if self.use_editor: names=[x[0] for x in edited]
             if not names:
                 raise ValueError('Discover or enter semicolon-separated action names')
             clips=clips_for(rig,names)
@@ -109,6 +114,8 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 duration=sound.frame_final_duration/fps
             if not 0<duration<=1800 or bpm<=0:
                 raise ValueError('Invalid duration or tempo')
+            if self.use_editor and not s.dance_music:
+                duration=(edited[-1][2]-1)/fps
             end=1+duration*fps
             period=60/bpm*fps*int(s.beats_per_clip)
             overlap=min(period*.4,s.mocap_blend_beats*60/bpm*fps)
@@ -116,6 +123,21 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
             if origin>=end or period<2:
                 raise ValueError('Invalid beat grid')
             count=math.ceil((end-origin)/period)
+            if self.use_editor:
+                planned=[]
+                offset=0.
+                cycle=edited[-1][2]-1
+                while True:
+                    for j,(_,start,finish,blend) in enumerate(edited):
+                        start+=offset; finish+=offset
+                        if start>=end: break
+                        planned.append((j,start,min(end,finish),blend,finish-start))
+                        if len(planned)>1000: raise ValueError('Limit choreography to 1000 clips')
+                    offset+=cycle
+                    if not s.editor_repeat or not s.dance_music or 1+offset>=end: break
+                count=len(planned)
+            else:
+                planned=[(i%len(clips),origin+i*period,min(end,origin+i*period+period+overlap),overlap if i else 0,period+overlap) for i in range(count)] if count<=1000 else []
             if count>1000:
                 raise ValueError('Limit choreography to 1000 clips')
             oldtracks=[(t,t.mute) for t in ad.nla_tracks if t.name.startswith(PREFIX)]
@@ -125,10 +147,8 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 old.use_fake_user=True
             ad.action=None
             # Separate tracks preserve ordering: incoming clip blends over previous clip.
-            for i in range(count):
-                action,slot,lo,hi=clips[i%len(clips)]
-                start=origin+i*period
-                finish=min(end,start+period+overlap)
+            for i,(j,start,finish,blend,full_length) in enumerate(planned):
+                action,slot,lo,hi=clips[j]
                 track=ad.nla_tracks.new()
                 created.append(track)
                 track.name=PREFIX+str(i+1).zfill(4)
@@ -136,13 +156,13 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
                 strip.action_slot=slot
                 strip.action_frame_start=lo
                 strip.action_frame_end=hi
-                strip.scale=(period+overlap)/(hi-lo)
+                strip.scale=full_length/(hi-lo)
                 strip.frame_start=start
                 strip.frame_end=finish
                 strip.blend_type='REPLACE'
                 strip.extrapolation='NOTHING'
                 strip.use_auto_blend=False
-                strip.blend_in=min(overlap,(finish-start)*.5) if i else 0
+                strip.blend_in=min(blend,(finish-start)*.5)
                 strip.blend_out=0
             scene.frame_start=1
             scene.frame_end=max(1,math.ceil(end)-1)
