@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,8,1),
+    'version':(0,8,2),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -18,7 +18,13 @@ from .procedural import head_turn, generate_motion, MOTION_ITEMS
 
 from .sequence import all_motions, generate_sequence
 
+from .production import CLASSES as PRODUCTION_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
+    transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
+    bpm: FloatProperty(name='BPM',default=120,min=30,max=300)
+    motion_search: StringProperty(name='Search presets',default='')
     character: PointerProperty(name='Character',type=bpy.types.Object)
     source_mesh: PointerProperty(name='Binding Mesh',type=bpy.types.Object)
     preset: EnumProperty(name='Motion',items=MOTION_ITEMS,default='HEAD_TURN')
@@ -279,7 +285,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES
 
 def register():
     for cls in CLASSES:
