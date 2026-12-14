@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,6,0),
+    'version':(0,7,0),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -15,6 +15,8 @@ from .rigging import detect_character, find_armature, create_basic_rig, attach_m
 from .motions import list_actions, assign_action, add_pose_keyframes
 
 from .procedural import head_turn, generate_motion, MOTION_ITEMS
+
+from .sequence import all_motions, generate_sequence
 
 class FIGDEN_Settings(PropertyGroup):
     character: PointerProperty(name='Character',type=bpy.types.Object)
@@ -204,6 +206,25 @@ class FIGDEN_OT_generate_motion(Operator):
         self.report({'INFO'},'Created '+action.name)
         return {'FINISHED'}
 
+class FIGDEN_OT_sequence(Operator):
+    bl_idname='figden.generate_all_motions'
+    bl_label='Generate All Motions'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'ERROR'},'Select a character rig')
+            return {'CANCELLED'}
+        try:
+            action=all_motions(context.scene,rig,s.duration,s.intensity)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        s.motion=action.name
+        self.report({'INFO'},'Created '+action.name)
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -235,6 +256,7 @@ class FIGDEN_PT_main(Panel):
         if s.preset=='HEAD_TURN':
             col.prop(s,'axis')
         col.operator('figden.generate_motion')
+        col.operator('figden.generate_all_motions')
         col.separator()
         col.label(text='Animation Actions')
         col.prop_search(s,'motion',bpy.data,'actions',text='Action')
@@ -244,7 +266,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_PT_main)
 
 def register():
     for cls in CLASSES:
