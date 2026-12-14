@@ -32,7 +32,10 @@ from .performance import CLASSES as PERFORMANCE_CLASSES
 
 from .release_tools import CLASSES as RELEASE_CLASSES
 
+from .calibration import CLASSES as CALIBRATION_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    rhubarb_path: StringProperty(name='Rhubarb executable',subtype='FILE_PATH')
     favorites: StringProperty(name='Favorite preset IDs',default='')
     favorites_only: BoolProperty(name='Favorites only',default=False)
     perf_lips: BoolProperty(name='Lip sync',default=False)
@@ -320,7 +323,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES
 
 def register():
     for cls in CLASSES:
