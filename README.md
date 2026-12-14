@@ -4,7 +4,7 @@ Installable Blender 4.3+ add-on for MPFB-compatible mesh detection, approximate 
 
 ## Installation
 
-1. Download the [FIGDEN add-on folder](https://github.com/codenfig/country_song/tree/main/addons/figden_motion_studio) from the repository.
+1. Download the [FIGDEN add-on folder](https://github.com/codenfig/FIGDEN-Motion-Studio/tree/main/figden_motion_studio) from the repository.
 2. Create a ZIP with the **figden_motion_studio** directory at the ZIP root. It should contain `figden_motion_studio/__init__.py`, `figden_motion_studio/rigging.py` and `figden_motion_studio/motions.py`.
 3. In Blender 4.3+, choose **Edit → Preferences → Add-ons → menu → Install from Disk**, select the ZIP and enable **FIGDEN Motion Studio**.
 4. In the 3D Viewport, press **N**, then open the **FIGDEN** tab.
@@ -32,6 +32,6 @@ For developers, copy the `figden_motion_studio` directory to the Blender version
 
 ## Files
 
-- `addons/figden_motion_studio/__init__.py`: operators, sidebar UI and registration.
-- `addons/figden_motion_studio/rigging.py`: mesh detection, armature creation and weight binding.
-- `addons/figden_motion_studio/motions.py`: motion taxonomy and Blender Action management.
+- `figden_motion_studio/__init__.py`: operators, sidebar UI and registration.
+- `figden_motion_studio/rigging.py`: mesh detection, armature creation and weight binding.
+- `figden_motion_studio/motions.py`: motion taxonomy and Blender Action management.
