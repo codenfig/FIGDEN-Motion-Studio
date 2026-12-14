@@ -9,7 +9,7 @@ bl_info = {
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.2'
+RELEASE_VERSION = '1.0.0-rc.4'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
