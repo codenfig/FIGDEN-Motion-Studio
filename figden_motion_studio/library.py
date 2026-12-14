@@ -1,0 +1,104 @@
+"""Local, user-owned reusable retargeted motion assets."""
+import bpy
+import json
+import os
+import uuid
+from pathlib import Path
+from .advanced import rig_for
+from .mocap import clips_for
+
+def directory():
+    root=Path.home()/'Documents'/'FIGDEN'/'MotionLibrary'/'assets'
+    root.mkdir(parents=True,exist_ok=True)
+    return root
+
+class FIGDEN_OT_library_save(bpy.types.Operator):
+    bl_idname='figden.library_save'
+    bl_label='Learn / Save Selected Motion'
+    def execute(self,context):
+        target=None
+        try:
+            s=context.scene.figden_settings
+            rig=rig_for(context)
+            name=s.motion or (rig.animation_data.action.name if rig.animation_data and rig.animation_data.action else '')
+            action,slot,lo,hi=clips_for(rig,[name])[0]
+            root=directory()
+            key=uuid.uuid4().hex
+            target=root/(key+'.blend')
+            fps=context.scene.render.fps/context.scene.render.fps_base
+            bpy.data.libraries.write(str(target),{action},fake_user=True,compress=True)
+            meta={'schema':1,'name':action.name,'asset':target.name,'frames':hi-lo,'fps':fps,'seconds':(hi-lo)/fps,'category':s.library_category,'bpm':s.library_bpm}
+            temp=root/(key+'.tmp')
+            temp.write_text(json.dumps(meta,indent=2),encoding='utf-8')
+            os.replace(temp,root/(key+'.json'))
+            self.report({'INFO'},'Permanently saved '+action.name)
+            return {'FINISHED'}
+        except Exception as exc:
+            if target and target.exists(): target.unlink()
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+def entries():
+    result=[]
+    for path in sorted(directory().glob('*.json')):
+        try:
+            data=json.loads(path.read_text(encoding='utf-8'))
+            if data['schema']==1 and data['asset']==path.stem+'.blend' and (path.parent/data['asset']).is_file():
+                result.append(data)
+        except (OSError,ValueError,KeyError,TypeError):
+            continue
+    return result
+
+class FIGDEN_OT_library_load(bpy.types.Operator):
+    bl_idname='figden.library_load'
+    bl_label='Load Saved Motion'
+    asset:bpy.props.StringProperty()
+    def execute(self,context):
+        loaded=[]
+        try:
+            rig=rig_for(context)
+            meta=next((x for x in entries() if x['asset']==self.asset),None)
+            if not meta: raise ValueError('Motion asset not found')
+            with bpy.data.libraries.load(str(directory()/meta['asset']),link=False) as (src,dst):
+                if meta['name'] not in src.actions: raise ValueError('Missing stored action')
+                dst.actions=[meta['name']]
+            loaded=[a for a in dst.actions if a]
+            if len(loaded)!=1: raise ValueError('Could not load action')
+            action=loaded[0]
+            clips_for(rig,[action.name])
+            action.use_fake_user=True
+            context.scene.figden_settings.motion=action.name
+            self.report({'INFO'},'Loaded '+action.name+'; use Apply Action or Clip Editor')
+            return {'FINISHED'}
+        except Exception as exc:
+            for a in loaded: bpy.data.actions.remove(a)
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_PT_library(bpy.types.Panel):
+    bl_label='Persistent Motion Library'
+    bl_idname='FIGDEN_PT_library'
+    bl_space_type='VIEW_3D'
+    bl_region_type='UI'
+    bl_category='FIGDEN Library'
+    def draw(self,context):
+        s=context.scene.figden_settings
+        layout=self.layout
+        layout.prop(s,'motion')
+        layout.prop(s,'library_category')
+        layout.prop(s,'library_bpm')
+        layout.operator('figden.library_save',icon='FILE_TICK')
+        layout.prop(s,'library_search')
+        try:
+            assets=entries()
+            layout.label(text=f'{len(assets)} saved motions')
+            for item in assets:
+                if s.library_search.lower() not in (item['name']+' '+item['category']).lower(): continue
+                box=layout.box()
+                box.label(text=item['name'])
+                box.label(text=f"{item['category']} | {item['seconds']:.1f}s | {item['bpm']:.0f} BPM")
+                box.operator('figden.library_load',icon='IMPORT').asset=item['asset']
+        except Exception as exc:
+            layout.label(text=str(exc),icon='ERROR')
+
+CLASSES=(FIGDEN_OT_library_save,FIGDEN_OT_library_load,FIGDEN_PT_library)
