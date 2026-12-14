@@ -1,0 +1,99 @@
+"""Experimental single-camera pose reconstruction; no footage storage."""
+import bpy
+import json
+import math
+from mathutils import Vector
+from .advanced import rig_for
+from .mocap import clips_for
+
+# MediaPipe anatomical left/right, mapped to MPFB.
+MAP={'upperarm01.L':(11,13),'lowerarm01.L':(13,15),
+     'upperarm01.R':(12,14),'lowerarm01.R':(14,16),
+     'upperleg01.L':(23,25),'lowerleg01.L':(25,27),
+     'upperleg01.R':(24,26),'lowerleg01.R':(26,28),
+     'foot.L':(27,31),'foot.R':(28,32)}
+
+class FIGDEN_OT_video_learn(bpy.types.Operator):
+    bl_idname='figden.video_learn'
+    bl_label='Learn Extracted Video Motion'
+    filepath:bpy.props.StringProperty(subtype='FILE_PATH')
+    def invoke(self,context,event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+    def execute(self,context):
+        action=None
+        try:
+            rig=rig_for(context)
+            s=context.scene.figden_settings
+            with open(self.filepath,encoding='utf-8') as stream:
+                data=json.load(stream)
+            if data.get('schema')!=1 or data.get('format')!='mediapipe_pose_world':
+                raise ValueError('Select FIGDEN extracted pose JSON')
+            frames=data['frames']
+            if not 2<=len(frames)<=54000: raise ValueError('Invalid frame count')
+            bones={n:rig.pose.bones[n] for n in MAP}
+            if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
+                raise ValueError('Use Euler or quaternion rotation modes')
+            fps=context.scene.render.fps/context.scene.render.fps_base
+            action=bpy.data.actions.new('FIGDEN Video Dance')
+            slot=action.slots.new(id_type='OBJECT',name=rig.name)
+            bag=action.layers.new('Video Motion').strips.new(type='KEYFRAME').channelbag(slot,ensure=True)
+            tracks={}
+            previous={}
+            last=-1
+            for item in frames:
+                t=float(item['time'])
+                if not math.isfinite(t) or t<0 or t<=last: raise ValueError('Invalid timestamps')
+                last=t
+                pts=item['points']
+                if not pts or len(pts)!=33: continue
+                def point(i):
+                    x,y,z,v=pts[i]
+                    if v<.55 or not all(math.isfinite(a) for a in (x,y,z,v)): return None
+                    return Vector((x,z,-y))
+                desired={}
+                for n,(a,b) in MAP.items():
+                    p,q=point(a),point(b)
+                    if p is None or q is None or (q-p).length<.00001: continue
+                    bone=bones[n]
+                    rest=bone.bone.matrix_local.to_quaternion()
+                    direction=rest @ Vector((0,1,0))
+                    world=direction.rotation_difference((q-p).normalized()) @ rest
+                    parent=bone.parent
+                    parent_pose=parent.bone.matrix_local.to_quaternion() if parent else None
+                    while parent:
+                        if parent.name in desired:
+                            parent_pose=desired[parent.name] @ parent.bone.matrix_local.to_quaternion().inverted() @ bone.parent.bone.matrix_local.to_quaternion()
+                            break
+                        parent=parent.parent
+                    local=rest.inverted() @ world if not bone.parent else rest.inverted() @ bone.parent.bone.matrix_local.to_quaternion() @ parent_pose.inverted() @ world
+                    if n in previous: local=previous[n].slerp(local,.45)
+                    previous[n]=local
+                    desired[n]=world
+                    prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
+                    value=local if prop=='rotation_quaternion' else local.to_euler(bone.rotation_mode)
+                    for i,v in enumerate(value):
+                        tracks.setdefault((bone.path_from_id(prop),i),[]).extend((1+t*fps,v))
+            if not tracks or min(len(v) for v in tracks.values())<4: raise ValueError('Insufficient visible motion')
+            for (path,index),coords in tracks.items():
+                curve=bag.fcurves.new(path,index=index)
+                curve.keyframe_points.add(len(coords)//2)
+                curve.keyframe_points.foreach_set('co',coords)
+                for key in curve.keyframe_points: key.interpolation='LINEAR'
+                curve.update()
+            clips_for(rig,[action.name])
+            action.use_fake_user=True
+            action['figden_source']='video_pose'
+            old=s.motion
+            s.motion=action.name
+            if 'FINISHED' not in bpy.ops.figden.library_save():
+                s.motion=old
+                raise ValueError('Persistent save failed')
+            self.report({'INFO'},'Learned motion saved; source video not copied')
+            return {'FINISHED'}
+        except Exception as exc:
+            if action: bpy.data.actions.remove(action)
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+CLASSES=(FIGDEN_OT_video_learn,)
