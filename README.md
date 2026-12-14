@@ -4,7 +4,7 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v0.9.20 · Blender 4.5 LTS · Development pre-release**
+**v1.0.0-rc.1 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
@@ -23,6 +23,7 @@ Blender-native humanoid animation, choreography and music video production.
 | [Architecture](docs/ARCHITECTURE.md) | Module structure |
 | [Testing](docs/TESTING.md) | Evidence and acceptance checklist |
 | [Changelog](docs/CHANGELOG.md) | Development history |
+| [Release readiness](docs/RELEASE_READINESS.md) | Automated gates and manual acceptance |
 | [Creator](AUTHORS.md) | Attribution |
 
 ## Quick start
