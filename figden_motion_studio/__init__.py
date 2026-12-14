@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,8,4),
+    'version':(0,8,5),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -24,7 +24,11 @@ from .stage import CLASSES as STAGE_CLASSES
 
 from .audio import CLASSES as AUDIO_CLASSES
 
+from .advanced import CLASSES as ADVANCED_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    ik_influence: FloatProperty(name='IK influence',default=0,min=0,max=1)
+    layer_weight: FloatProperty(name='Layer influence',default=1,min=0,max=1)
     audio_path: StringProperty(name='PCM WAV',subtype='FILE_PATH')
     travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
     choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
@@ -291,7 +295,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES
 
 def register():
     for cls in CLASSES:
