@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,7,0),
+    'version':(0,7,1),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -22,7 +22,7 @@ class FIGDEN_Settings(PropertyGroup):
     character: PointerProperty(name='Character',type=bpy.types.Object)
     source_mesh: PointerProperty(name='Binding Mesh',type=bpy.types.Object)
     preset: EnumProperty(name='Motion',items=MOTION_ITEMS,default='HEAD_TURN')
-    duration: FloatProperty(name='Duration (seconds)',default=4,min=0.25,max=60)
+    duration: FloatProperty(name='Duration (seconds)',default=1.5,min=0.25,max=60)
     intensity: FloatProperty(name='Intensity',default=0.7,min=0,max=1,subtype='FACTOR')
     loop: BoolProperty(name='Loop',default=True)
     axis: EnumProperty(name='Local axis',items=[(a,a,a) for a in ('X','Y','Z')],default='Y')
@@ -225,6 +225,18 @@ class FIGDEN_OT_sequence(Operator):
         self.report({'INFO'},'Created '+action.name)
         return {'FINISHED'}
 
+class FIGDEN_OT_preview(Operator):
+    bl_idname='figden.fast_preview'
+    bl_label='Fast Viewport Preview'
+    def execute(self,context):
+        context.scene.sync_mode='FRAME_DROP'
+        for screen in bpy.data.screens:
+            for area in screen.areas:
+                if area.type=='VIEW_3D':
+                    area.spaces.active.shading.type='SOLID'
+        self.report({'INFO'},'Solid shading and frame dropping enabled')
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -257,6 +269,7 @@ class FIGDEN_PT_main(Panel):
             col.prop(s,'axis')
         col.operator('figden.generate_motion')
         col.operator('figden.generate_all_motions')
+        col.operator('figden.fast_preview')
         col.separator()
         col.label(text='Animation Actions')
         col.prop_search(s,'motion',bpy.data,'actions',text='Action')
@@ -266,7 +279,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main)
 
 def register():
     for cls in CLASSES:
