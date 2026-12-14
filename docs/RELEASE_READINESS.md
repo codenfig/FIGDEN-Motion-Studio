@@ -1,4 +1,4 @@
-# FIGDEN 1.0.0-rc.1
+# FIGDEN 1.0.0-rc.2
 Made by Michael Baltazar Chambi
 
 Internal release candidate; not stable or approved for public distribution. Blender metadata uses numeric (1,0,0) with a separate RC label.
@@ -12,7 +12,9 @@ Run python -m unittest discover -s tests -v, python scripts/package.py, and Blen
 - Full-song playback and final render, FBX/GLB reimport.
 - Windows, Linux and Apple Silicon compatibility before claiming support.
 - Verify actual screenshots and docs against runtime.
-- Confirm repository license, copyright and third-party asset permissions. LICENSE was not found at repository root during RC preparation; do not distribute until resolved.
+- Confirm repository license, copyright and third-party asset permissions. GPL-3.0-or-later declaration exists in LICENSE.md; full GPL text and third-party audit remain outstanding. Do not distribute until resolved.
 - Review CI logs, archive SHA256, and sign off before merge/tag/public release.
 
 No public release or tag is created by this workflow. Artifacts are internal test packages.
+
+RC2 adds the Creative Studio dashboard; test all three sources and actual MP4 rendering before sign-off.
