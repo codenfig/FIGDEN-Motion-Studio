@@ -2,12 +2,14 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
-    'version':(0,9,20),
+    'version':(1,0,0),
+    'warning':'Release candidate 1 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
+RELEASE_VERSION = '1.0.0-rc.1'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
