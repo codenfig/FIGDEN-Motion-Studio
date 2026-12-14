@@ -116,7 +116,7 @@ def bone_face_action(context,name,events,channels):
                 if bone.rotation_mode=='AXIS_ANGLE':
                     raise ValueError('Use Euler or quaternion jaw rotation')
                 angle=sum(jaw.get(c,0)*w for c,w in weights.items())
-                q=Quaternion((inv @ Vector((1,0,0))).normalized(),math.radians(angle)*s.intensity)
+                q=Quaternion((inv @ Vector((1,0,0))).normalized(),math.radians(angle)*s.intensity*(s.lip_jaw if any(c in GROUPS for c in channels) else 1))
                 prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
                 values=q if bone.rotation_mode=='QUATERNION' else q.to_euler(bone.rotation_mode)
             else:
@@ -124,6 +124,13 @@ def bone_face_action(context,name,events,channels):
                 delta=Vector((0,0,0))
                 for c,w in weights.items():
                     delta+=Vector(profiles.get(c,{}).get(n,(0,0,0)))*w
+                if any(c in GROUPS for c in channels):
+                    gain={'oris05':s.lip_upper,'oris01':s.lip_lower,'tongue04':s.lip_tongue}.get(n,s.lip_width)
+                    delta.x*=gain
+                    delta.z*=gain
+                    delta.y*=s.lip_forward
+                    if n=='tongue04':
+                        delta.y*=s.lip_tongue
                 values=inv @ delta * scale * s.intensity
             path=bone.path_from_id(prop)
             for i,value in enumerate(values):
@@ -166,13 +173,13 @@ def timed_cues(path):
         raise ValueError('No timed cues found')
     return cues
 
-def viseme_events(cues,origin,fps):
+def viseme_events(cues,origin,fps,smoothing=.025):
     # Keep fractional frames and blend across contiguous cue boundaries.
     events={float(origin):{}}
     for i,(start,end,v) in enumerate(cues):
         a=origin+start*fps
         b=origin+end*fps
-        edge=min((b-a)*.24,fps*.025)
+        edge=min((b-a)*.24,fps*smoothing)
         weights={v:1.0} if v!='X' else {}
         if i==0 or start>cues[i-1][1]+1e-7:
             events[a]={}
@@ -192,7 +199,7 @@ class FIGDEN_OT_visemes(bpy.types.Operator):
             cues=timed_cues(bpy.path.abspath(s.phoneme_path))
             fps=context.scene.render.fps/context.scene.render.fps_base
             origin=context.scene.frame_current
-            events=viseme_events(cues,origin,fps)
+            events=viseme_events(cues,origin+s.lip_offset*fps,fps,s.lip_smoothing)
             action=facial_action(context,'FIGDEN Visemes',events,tuple(k for k in GROUPS if k!='X'))
             self.report({'INFO'},'Created '+action.name+'; layer on rig or shape keys according to Action slot')
         except Exception as exc:
@@ -363,6 +370,64 @@ class FIGDEN_OT_face_layer(bpy.types.Operator):
             return {'CANCELLED'}
         return {'FINISHED'}
 
+LIP_FIELDS=('lip_jaw','lip_upper','lip_lower','lip_width','lip_forward','lip_tongue','lip_offset','lip_smoothing')
+NATIVE_MAP={'A':'B','B':'H','C':'C','D':'A','E':'D','F':'E','G':'F','H':'G','X':'X'}
+
+class FIGDEN_OT_preview_viseme(bpy.types.Operator):
+    bl_idname='figden.preview_viseme'
+    bl_label='Create Viseme Preview Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            start=context.scene.frame_current
+            v=NATIVE_MAP[s.lip_preview]
+            events={start:{},start+6:{v:1} if v!='X' else {},start+24:{v:1} if v!='X' else {},start+30:{}}
+            action=facial_action(context,'FIGDEN Preview '+s.lip_preview,events,tuple(k for k in GROUPS if k!='X'))
+            self.report({'INFO'},'Created '+action.name+'; apply Action to preview')
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_OT_save_lip_profile(bpy.types.Operator):
+    bl_idname='figden.save_lip_profile'
+    bl_label='Save Facial Calibration'
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            if not s.lip_profile:
+                raise ValueError('Choose profile JSON path')
+            path=bpy.path.abspath(s.lip_profile)
+            with open(path,'x',encoding='utf-8') as f:
+                json.dump({k:getattr(s,k) for k in LIP_FIELDS},f,indent=2)
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_OT_load_lip_profile(bpy.types.Operator):
+    bl_idname='figden.load_lip_profile'
+    bl_label='Load Facial Calibration'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            with open(bpy.path.abspath(s.lip_profile),encoding='utf-8') as f:
+                data=json.load(f)
+            if not isinstance(data,dict) or set(data)!=set(LIP_FIELDS):
+                raise ValueError('Invalid profile fields')
+            for k,v in data.items():
+                prop=s.bl_rna.properties[k]
+                if type(v) not in (int,float) or not math.isfinite(v) or not prop.hard_min<=v<=prop.hard_max:
+                    raise ValueError('Invalid calibration value: '+k)
+            for k,v in data.items():
+                setattr(s,k,v)
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
 class FIGDEN_PT_face(bpy.types.Panel):
     bl_label='Facial Animation'
     bl_idname='FIGDEN_PT_face'
@@ -377,6 +442,13 @@ class FIGDEN_PT_face(bpy.types.Panel):
         col.prop(s,'face_mesh')
         col.prop(s,'face_mapping')
         col.prop(s,'phoneme_path')
+        for prop in LIP_FIELDS:
+            col.prop(s,prop)
+        col.prop(s,'lip_preview')
+        col.operator('figden.preview_viseme')
+        col.prop(s,'lip_profile')
+        col.operator('figden.save_lip_profile')
+        col.operator('figden.load_lip_profile')
         col.operator('figden.phoneme_lipsync')
         col.prop(s,'expression')
         col.operator('figden.facial_expression')
@@ -390,4 +462,4 @@ class FIGDEN_PT_face(bpy.types.Panel):
         col.operator('figden.layer_face')
         col.operator('figden.layer_action',text='Layer Bone Action')
 
-CLASSES=(FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_OT_detect_face,FIGDEN_OT_face_layer,FIGDEN_PT_face)
+CLASSES=(FIGDEN_OT_preview_viseme,FIGDEN_OT_save_lip_profile,FIGDEN_OT_load_lip_profile,FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_OT_detect_face,FIGDEN_OT_face_layer,FIGDEN_PT_face)
