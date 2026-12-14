@@ -5,7 +5,7 @@ import zipfile
 import ast
 ROOT=Path(__file__).resolve().parents[1]
 def build():
-    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-rc.1.zip'
+    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-rc.2.zip'
     out.parent.mkdir(exist_ok=True)
     sources=sorted((ROOT/'figden_motion_studio').glob('*.py'))
     assert sources and (ROOT/'figden_motion_studio/__init__.py').is_file()
