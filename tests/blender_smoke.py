@@ -80,6 +80,39 @@ try:
             print('FIGDEN PERSISTENT LIBRARY ROUNDTRIP PASS')
         finally:
             library.directory=original_directory
+    # AutoDance procedural fallback with a synthetic 120 BPM soundtrack.
+    import wave, math, struct
+    from figden_motion_studio.dance import energy_sections
+    from figden_motion_studio.autodance import suggest_style
+    assert energy_sections([.1]*4+[1.]*4,1)==['QUIET','MID']
+    assert suggest_style(70,.5)=='SLOW_GROOVE'
+    bpy.context.view_layer.objects.active=rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    required=['root','spine05','spine03','spine01','head']
+    required += [n+'.'+side for side in ('L','R') for n in ('upperleg01','lowerleg01','foot','clavicle','upperarm01','lowerarm01','wrist')]
+    for i,n in enumerate(required):
+        if n not in rig.data.edit_bones:
+            bone=rig.data.edit_bones.new(n)
+            bone.head=(0,0,.2+i*.03)
+            bone.tail=(0,0,.3+i*.03)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    with tempfile.TemporaryDirectory() as tmp:
+        audio=Path(tmp)/'beat.wav'
+        rate=8000
+        with wave.open(str(audio),'wb') as w:
+            w.setparams((1,2,rate,0,'NONE','not compressed'))
+            w.writeframes(b''.join(struct.pack('<h',int(12000*math.sin(2*math.pi*220*i/rate)) if i%(rate//2)<rate//20 else 0) for i in range(rate*12)))
+        s.audio_path=str(audio)
+        s.autodance_source='PROCEDURAL'
+        s.autodance_auto_style=False
+        s.autodance_foot_lock=False
+        assert 'FINISHED' in bpy.ops.figden.autodance()
+        assert rig.animation_data.action.get('figden_music_dynamics')
+        assert bpy.context.scene.frame_end>=12*bpy.context.scene.render.fps-1
+        for strip in list(bpy.context.scene.sequence_editor.strips):
+            bpy.context.scene.sequence_editor.strips.remove(strip)
+        s.audio_path=''
+    print('FIGDEN AUTODANCE PROCEDURAL SOUNDTRACK PASS')
     s.studio_reactive='OFF'
     s.studio_fog=False
     s.studio_motion='STATIC'
