@@ -6,7 +6,10 @@ User-reported results: earlier MPFB rig 163 deform bones and 19,158 weighted ver
 
 Pending: fresh install and save/reopen across platforms; all preset visual checks; JSON round-trip and migration; short source repeat; full-song audio and crossfade; retarget deformation; lip accuracy; foot contacts; studio build/rebuild/clear, camera cuts, fog and reactive lights; short render and FBX/GLB reimport; licensing audit.
 
-Smoke test in Blender console: `import bpy, figden_motion_studio as f; print(f.bl_info); print(len(f.MOTION_ITEMS))`. Expected numeric version (1,0,0), RELEASE_VERSION 1.0.0-rc.1 and 250. Record actual outputs, OS, Blender version and screenshots. Do not label stable until acceptance passes.
+Smoke test in Blender console: `import bpy, figden_motion_studio as f; print(f.bl_info); print(len(f.MOTION_ITEMS))`. Expected numeric version (1,0,0), RELEASE_VERSION 1.0.0-rc.2 and 250. Record actual outputs, OS, Blender version and screenshots. Do not label stable until acceptance passes.
 
 ## Automated checks
 Run `python -m unittest discover -s tests -v` and `python scripts/package.py` from repository root. Run `blender --background --factory-startup --python-exit-code 1 --python tests/blender_smoke.py`. See [release gates](RELEASE_READINESS.md). Results must be inspected in GitHub Actions.
+
+## RC2 acceptance
+Verify FIGDEN Create panel, all three animation sources, preparation failure recovery, output path checks, draft resolution, short MP4 with audio, final full-song playback. Initial Linux smoke passed in run 11; expanded and RC2 results must be checked separately.
