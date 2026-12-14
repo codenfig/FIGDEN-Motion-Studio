@@ -66,6 +66,19 @@ PRESETS = {
     'SWAY': ('Body Sway', [('spine05','Z',(0,8,0,-8,0)),('spine03','Z',(0,10,0,-10,0)),('head','Z',(0,-8,0,8,0))]),
     'JAW': ('Jaw Exercise', [('jaw','X',(0,15,0,15,0))]),
 }
+
+# In-place prototypes; local axes require visual calibration on MPFB.
+PRESETS.update({
+    'WALK': ('Walk In Place', [('upperleg01.L','X',(0,25,0,-25,0)),('upperleg01.R','X',(0,-25,0,25,0)),('lowerleg01.L','X',(0,0,35,10,0)),('lowerleg01.R','X',(35,10,0,0,35)),('upperarm01.L','X',(0,-18,0,18,0)),('upperarm01.R','X',(0,18,0,-18,0))]),
+    'RUN': ('Run In Place', [('upperleg01.L','X',(0,45,0,-35,0)),('upperleg01.R','X',(0,-35,0,45,0)),('lowerleg01.L','X',(0,15,65,20,0)),('lowerleg01.R','X',(65,20,0,15,65)),('upperarm01.L','X',(0,-35,0,35,0)),('upperarm01.R','X',(0,35,0,-35,0))]),
+    'SQUAT': ('Squat Gesture', [('upperleg01.L','X',(0,25,55,25,0)),('upperleg01.R','X',(0,25,55,25,0)),('lowerleg01.L','X',(0,-40,-90,-40,0)),('lowerleg01.R','X',(0,-40,-90,-40,0)),('spine03','X',(0,10,20,10,0))]),
+    'JUMP': ('Jump Preparation', [('upperleg01.L','X',(0,35,-10,20,0)),('upperleg01.R','X',(0,35,-10,20,0)),('lowerleg01.L','X',(0,-65,0,-35,0)),('lowerleg01.R','X',(0,-65,0,-35,0)),('upperarm01.L','X',(0,-25,65,15,0)),('upperarm01.R','X',(0,-25,65,15,0))]),
+    'TWO_STEP': ('Two-step Groove', [('upperleg01.L','Z',(0,15,0,-8,0)),('upperleg01.R','Z',(0,8,0,-15,0)),('lowerleg01.L','X',(0,20,0,10,0)),('lowerleg01.R','X',(0,10,0,20,0)),('spine03','Z',(0,12,0,-12,0))]),
+    'BOX': ('Alternating Boxing Gestures', [('upperarm01.L','X',(0,55,15,25,0)),('upperarm01.R','X',(0,25,15,55,0)),('lowerarm01.L','X',(0,15,65,65,0)),('lowerarm01.R','X',(0,65,65,15,0)),('spine03','Y',(0,12,0,-12,0))]),
+    'CLAP': ('Clap Gesture', [('upperarm01.L','Z',(0,30,55,30,0)),('upperarm01.R','Z',(0,-30,-55,-30,0)),('lowerarm01.L','X',(0,45,65,45,0)),('lowerarm01.R','X',(0,45,65,45,0))]),
+    'CELEBRATE': ('Celebration Gesture', [('upperarm01.L','Z',(0,65,35,65,0)),('upperarm01.R','Z',(0,-65,-35,-65,0)),('head','X',(0,-12,8,-12,0)),('spine03','Z',(0,10,0,-10,0)),('lowerleg01.L','X',(0,15,0,15,0)),('lowerleg01.R','X',(0,15,0,15,0))]),
+})
+
 MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
 
 def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
