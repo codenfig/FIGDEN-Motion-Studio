@@ -126,6 +126,7 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.prop(s,'audio_path')
         layout.operator('figden.library_choreography',icon='ACTION')
         layout.operator('figden.correct_learned_feet')
+        layout.operator('figden.neural_synthesis')
         row=layout.row(align=True)
         row.operator('figden.library_archive',text='Backup').save=True
         row.operator('figden.library_archive',text='Restore').save=False
