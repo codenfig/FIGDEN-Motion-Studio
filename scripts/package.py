@@ -5,7 +5,7 @@ import zipfile
 import ast
 ROOT=Path(__file__).resolve().parents[1]
 def build():
-    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-rc.2.zip'
+    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-AI-RC3.zip'
     out.parent.mkdir(exist_ok=True)
     sources=sorted((ROOT/'figden_motion_studio').glob('*.py'))
     assert sources and (ROOT/'figden_motion_studio/__init__.py').is_file()
@@ -22,6 +22,10 @@ def build():
             z.writestr(info,(ROOT/name).read_bytes())
     with zipfile.ZipFile(out) as z:
         assert z.testzip() is None
+        for module in ('library','video_motion','video_extract_worker','motion_match','library_automation','library_backup','neural'):
+            assert 'figden_motion_studio/'+module+'.py' in z.namelist(), module
+        for module in ('creative','library'):
+            assert "bl_category='FIGDEN'" in z.read('figden_motion_studio/'+module+'.py').decode('utf-8')
         assert 'figden_motion_studio/__init__.py' in z.namelist()
     digest=hashlib.sha256(out.read_bytes()).hexdigest()
     out.with_suffix('.zip.sha256').write_text(digest+'  '+out.name+'\n')
