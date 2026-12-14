@@ -16,7 +16,7 @@ def build():
             info.compress_type=zipfile.ZIP_DEFLATED
             info.external_attr=0o644<<16
             z.writestr(info,p.read_bytes())
-        for name in ('README.md','AUTHORS.md'):
+        for name in ('README.md','AUTHORS.md','LICENSE.md','docs/THIRD_PARTY.md', *[p.relative_to(ROOT).as_posix() for p in sorted((ROOT/'docs').rglob('*')) if p.is_file() and p.name != 'THIRD_PARTY.md']):
             info=zipfile.ZipInfo('figden_motion_studio/'+name,(2020,1,1,0,0,0))
             info.compress_type=zipfile.ZIP_DEFLATED
             z.writestr(info,(ROOT/name).read_bytes())
