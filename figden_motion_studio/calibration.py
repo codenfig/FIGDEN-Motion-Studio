@@ -110,9 +110,8 @@ class FIGDEN_OT_recognize(bpy.types.Operator):
                     raise ValueError(proc.stderr[-500:])
                 with open(output,encoding='utf-8') as f:
                     raw=json.load(f)
-                # Convert Rhubarb mouth shapes to FIGDEN approximate phoneme groups.
-                table={'A':'M','B':'SH','C':'IY','D':'AA','E':'OW','F':'UW','G':'F','H':'L','X':'SIL'}
-                data={'phonemes':[{'start':x['start'],'end':x['end'],'phoneme':table[x['value']]} for x in raw['mouthCues']]}
+                # Preserve native Rhubarb mouth cues and timing.
+                data=raw
                 fd,path=tempfile.mkstemp(prefix='figden_cues_',suffix='.json')
                 with os.fdopen(fd,'w',encoding='utf-8') as f:
                     json.dump(data,f)
@@ -122,7 +121,7 @@ class FIGDEN_OT_recognize(bpy.types.Operator):
                     os.unlink(path)
                     raise
                 s.phoneme_path=path
-            self.report({'INFO'},'Approximate mouth cues generated; use timed lip-sync')
+            self.report({'INFO'},'Native Rhubarb mouth cues generated; use timed lip-sync')
             return {'FINISHED'}
         except Exception as exc:
             self.report({'ERROR'},str(exc))
