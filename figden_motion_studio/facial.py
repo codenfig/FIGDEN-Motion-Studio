@@ -68,6 +68,74 @@ def shape_action(context,name,events,channels):
     s.motion=action.name
     return action
 
+
+# Prototype offsets in armature rest space, scaled by head length.
+def bone_face_action(context,name,events,channels):
+    s=context.scene.figden_settings
+    rig=find_armature(s.character or context.active_object)
+    if not rig or 'head' not in rig.pose.bones:
+        raise ValueError('Select a supported facial rig')
+    profiles={}
+    def pair(channel,stem,x,y,z):
+        for side,sign in (('L',1),('R',-1)):
+            profiles.setdefault(channel,{})[stem+'.'+side]=(sign*x,y,z)
+    pair('Smile','oris03',.025,0,.025)
+    pair('Frown','oris03',.008,0,-.025)
+    pair('Surprise','oculi01',0,0,.025)
+    pair('Anger','oculi01',-.012,0,-.018)
+    pair('Sadness','oculi01',-.008,0,.015)
+    pair('Blink','orbicularis03',0,0,-.055)
+    pair('Blink','orbicularis04',0,0,.025)
+    for ch,width,forward in [('A',0,0),('B',0,0),('C',.025,0),('D',-.015,-.018),('E',-.025,-.025),('F',.008,0),('G',0,0),('H',.008,0)]:
+        pair(ch,'oris03',width,forward,0)
+    jaw={'A':18,'B':0,'C':7,'D':12,'E':5,'F':3,'G':7,'H':5,'Surprise':15}
+    names={n for c in channels for n in profiles.get(c,{})}
+    if any(c in jaw for c in channels):
+        names.add('jaw')
+    missing=names-set(rig.pose.bones.keys())
+    if missing:
+        raise ValueError('Missing facial bones: '+', '.join(sorted(missing)))
+    tracks={}
+    scale=rig.data.bones['head'].length
+    for n in sorted(names):
+        bone=rig.pose.bones[n]
+        if bone.constraints:
+            raise ValueError('Calibrate constrained facial bone: '+n)
+        inv=bone.bone.matrix_local.to_3x3().inverted()
+        for frame,weights in events.items():
+            if n=='jaw':
+                if bone.rotation_mode=='AXIS_ANGLE':
+                    raise ValueError('Use Euler or quaternion jaw rotation')
+                angle=sum(jaw.get(c,0)*w for c,w in weights.items())
+                q=Quaternion((inv @ Vector((1,0,0))).normalized(),math.radians(angle)*s.intensity)
+                prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
+                values=q if bone.rotation_mode=='QUATERNION' else q.to_euler(bone.rotation_mode)
+            else:
+                prop='location'
+                delta=Vector((0,0,0))
+                for c,w in weights.items():
+                    delta+=Vector(profiles.get(c,{}).get(n,(0,0,0)))*w
+                values=inv @ delta * scale * s.intensity
+            path=bone.path_from_id(prop)
+            for i,value in enumerate(values):
+                tracks.setdefault((path,i),{})[frame]=value
+    action=curves_action(rig,name+' Bones',tracks,'OBJECT')
+    s.motion=action.name
+    return action
+
+def facial_action(context,name,events,channels):
+    s=context.scene.figden_settings
+    if s.face_backend!='BONES':
+        mesh=s.face_mesh
+        if mesh and mesh.type=='MESH' and mesh.data.shape_keys:
+            keys=mesh.data.shape_keys
+            m=mapping(s)
+            if all(keys.key_blocks.get(m.get(c,'')) and keys.key_blocks.get(m.get(c,''))!=keys.reference_key for c in channels):
+                return shape_action(context,name,events,channels)
+        if s.face_backend=='SHAPES':
+            raise ValueError('Map all requested shape keys first')
+    return bone_face_action(context,name,events,channels)
+
 def timed_cues(path):
     with open(path,encoding='utf-8') as f:
         data=json.load(f)
@@ -107,8 +175,8 @@ class FIGDEN_OT_visemes(bpy.types.Operator):
                 events[b]={}
                 if b-a>1:
                     events[b-1]=events[a].copy()
-            action=shape_action(context,'FIGDEN Visemes',events,tuple(k for k in GROUPS if k!='X'))
-            self.report({'INFO'},'Created '+action.name+'; assign to facial shape keys in NLA')
+            action=facial_action(context,'FIGDEN Visemes',events,tuple(k for k in GROUPS if k!='X'))
+            self.report({'INFO'},'Created '+action.name+'; layer on rig or shape keys according to Action slot')
         except Exception as exc:
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
@@ -125,7 +193,7 @@ class FIGDEN_OT_expression(bpy.types.Operator):
             span=max(4,round(s.duration*context.scene.render.fps/context.scene.render.fps_base))
             channel=s.expression
             events={start:{},start+span//4:{channel:1},start+3*span//4:{channel:1},start+span:{}}
-            action=shape_action(context,'FIGDEN '+channel,events,(channel,))
+            action=facial_action(context,'FIGDEN '+channel,events,(channel,))
             self.report({'INFO'},'Created '+action.name)
         except Exception as exc:
             self.report({'ERROR'},str(exc))
@@ -147,7 +215,7 @@ class FIGDEN_OT_blink(bpy.types.Operator):
                 events[f]={}
                 events[f+1]={'Blink':1}
                 events[f+2]={}
-            action=shape_action(context,'FIGDEN Blink',events,('Blink',))
+            action=facial_action(context,'FIGDEN Blink',events,('Blink',))
             self.report({'INFO'},'Created '+action.name)
         except Exception as exc:
             self.report({'ERROR'},str(exc))
@@ -222,7 +290,11 @@ class FIGDEN_OT_detect_face(bpy.types.Operator):
                 if found:
                     candidates.append((obj,found))
             if not candidates:
-                raise ValueError('No compatible facial shape keys on bound meshes; import or sculpt targets first')
+                if all(n in rig.pose.bones for n in ('jaw','oris03.L','oris03.R','orbicularis03.L','orbicularis03.R')):
+                    s.face_backend='BONES'
+                    self.report({'INFO'},'Detected MPFB facial bones; prototype calibration required')
+                    return {'FINISHED'}
+                raise ValueError('No compatible facial targets found')
             candidates.sort(key=lambda pair:len(pair[1]),reverse=True)
             if len(candidates)>1 and len(candidates[0][1])==len(candidates[1][1]):
                 raise ValueError('Ambiguous facial mesh; select and map manually')
@@ -283,6 +355,7 @@ class FIGDEN_PT_face(bpy.types.Panel):
         s=context.scene.figden_settings
         col=self.layout.column()
         col.operator('figden.detect_face')
+        col.prop(s,'face_backend')
         col.prop(s,'face_mesh')
         col.prop(s,'face_mapping')
         col.prop(s,'phoneme_path')
@@ -297,5 +370,6 @@ class FIGDEN_PT_face(bpy.types.Panel):
         col.prop_search(s,'motion',bpy.data,'actions')
         col.prop(s,'layer_weight')
         col.operator('figden.layer_face')
+        col.operator('figden.layer_action',text='Layer Bone Action')
 
 CLASSES=(FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_OT_detect_face,FIGDEN_OT_face_layer,FIGDEN_PT_face)
