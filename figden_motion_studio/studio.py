@@ -11,7 +11,7 @@ STYLES={'STUDIO':((1,.92,.82),(.82,.9,1),(1,.95,.85)),
         'CINEMATIC':((1,.65,.35),(.25,.45,1),(1,.8,.5))}
 def cleanup(scene,col):
     for marker in list(scene.timeline_markers):
-        if marker.name.startswith('FIGDEN Studio / ') and marker.camera and marker.camera in col.objects.values():
+        if marker.name.startswith('FIGDEN Studio / ') and marker.camera and col.objects.get(marker.camera.name)==marker.camera:
             scene.timeline_markers.remove(marker)
     for obj in list(col.objects):
         if not obj.get(TAG): continue
@@ -40,7 +40,7 @@ def build(context):
     if scene.frame_end<=scene.frame_start: raise ValueError('Invalid timeline')
     if any(c.users>1 or any(not o.get(TAG) or len(o.users_collection)>1 for o in c.objects) or len(c.children) for c in owned(scene)):
         raise ValueError('Generated collection contains shared or user objects; move them first')
-    pts=[rig.matrix_world @ b.head_local for b in rig.data.bones]
+    pts=[rig.matrix_world @ point for b in rig.data.bones for point in (b.head_local,b.tail_local)]
     if not pts: raise ValueError('Rig has no bones')
     ground=min(p.z for p in pts)
     h=max(p.z for p in pts)-ground
