@@ -5,7 +5,7 @@ import math
 import subprocess
 import tempfile
 from pathlib import Path
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from .advanced import rig_for
 from .mocap import clips_for
 
@@ -35,7 +35,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             frames=data['frames']
             if not 2<=len(frames)<=54000: raise ValueError('Invalid frame count')
             bones={n:rig.pose.bones[n] for n in MAP}
-            torso=[n for n in ('spine05','spine03','spine01','head') if n in rig.pose.bones]
+            torso=[n for n in ('root','spine05','spine03','spine01','head') if n in rig.pose.bones]
             bones.update({n:rig.pose.bones[n] for n in torso})
             if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
                 raise ValueError('Use Euler or quaternion rotation modes')
@@ -77,6 +77,19 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     rest=bone.bone.matrix_local.to_quaternion()
                     direction=rest @ Vector((0,1,0))
                     world=direction.rotation_difference((q-p).normalized()) @ rest
+                    if n in torso:
+                        # Anatomical frame: right-to-left axis and torso up.
+                        side=(hl-hr) if n=='root' else (l-r)
+                        if n=='head': side=ears[0]-ears[1]
+                        up=(q-p).normalized()
+                        side=side-up*side.dot(up)
+                        if side.length>1e-5:
+                            side.normalize()
+                            forward=up.cross(side).normalized()
+                            basis=Matrix((side,forward,up)).transposed()
+                            # Rest convention: character left +X, forward -Y, up +Z.
+                            reference=Matrix(((1,0,0),(0,1,0),(0,0,1)))
+                            world=(basis @ reference.transposed()).to_quaternion() @ rest
                     parent=bone.parent
                     parent_pose=parent.bone.matrix_local.to_quaternion() if parent else None
                     while parent:
