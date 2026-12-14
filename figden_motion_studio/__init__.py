@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,13),
+    'version':(0,9,14),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -35,6 +35,7 @@ from .release_tools import CLASSES as RELEASE_CLASSES
 from .calibration import CLASSES as CALIBRATION_CLASSES
 from .locomotion import CLASSES as LOCOMOTION_CLASSES
 from .beat import CLASSES as BEAT_CLASSES
+from .dance import CLASSES as DANCE_CLASSES, STYLES
 
 from .retarget import CLASSES as RETARGET_CLASSES
 
@@ -82,6 +83,13 @@ class FIGDEN_Settings(PropertyGroup):
     travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
     choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
+    dance_style: EnumProperty(name='Dance style',items=[(k,k.replace('_',' ').title(),'Procedural style') for k in STYLES],default='AFROBEATS')
+    dance_music: BoolProperty(name='Use full soundtrack',default=True)
+    dance_volume: FloatProperty(name='Music volume',default=1,min=0,max=1)
+    dance_hip: FloatProperty(name='Hip movement',default=.8,min=0,max=1)
+    dance_arms: FloatProperty(name='Arm movement',default=.75,min=0,max=1)
+    dance_feet: FloatProperty(name='Footwork',default=.9,min=0,max=1)
+    dance_bounce: FloatProperty(name='Bounce',default=.65,min=0,max=1)
     beat_phase: FloatProperty(name='Beat phase (seconds)',default=0,min=0,max=2)
     beats_per_clip: EnumProperty(name='Beats per clip',items=[(str(n),str(n),'') for n in (1,2,4,8,16)],default='4')
     beat_analyze_audio: BoolProperty(name='Estimate tempo and phase from WAV',default=False)
@@ -350,7 +358,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES
 
 def register():
     for cls in CLASSES:
