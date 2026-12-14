@@ -19,7 +19,7 @@ class FIGDEN_OT_prepare_video(bpy.types.Operator):
         try:
             if context.mode!='OBJECT': raise ValueError('Switch to Object Mode')
             if not s.character or s.character.type!='ARMATURE': raise ValueError('Select a compatible rig')
-            if s.dance_music and not os.path.isfile(bpy.path.abspath(s.audio_path)): raise ValueError('Choose a soundtrack')
+            if s.creative_source!='EXISTING' and s.dance_music and not os.path.isfile(bpy.path.abspath(s.audio_path)): raise ValueError('Choose a soundtrack')
             if not s.video_output or not bpy.data.filepath and s.video_output.startswith('//'): raise ValueError('Save project or choose absolute output path')
             path=bpy.path.abspath(s.video_output)
             if not os.path.isdir(os.path.dirname(path)) or os.path.exists(path) or os.path.exists(path+'.mp4'): raise ValueError('Choose a new output file in an existing directory')
@@ -29,6 +29,8 @@ class FIGDEN_OT_prepare_video(bpy.types.Operator):
             run(bpy.ops.figden.render_setup)
             quality(context)
             run(bpy.ops.figden.export_preflight)
+            _,_,report=inspect(context)
+            if report['errors']: raise ValueError('; '.join(report['errors']))
             self.report({'INFO'},'Prepared scene; review validation and camera before rendering')
             return {'FINISHED'}
         except Exception as exc:
@@ -64,7 +66,7 @@ class FIGDEN_PT_creative(bpy.types.Panel):
     def draw(self,context):
         s=context.scene.figden_settings
         l=self.layout
-        l.label(text='Made by Michael Baltazar Chambi')
+        l.label(text='Professional Production Studio')
         b=l.box(); b.label(text='01  Character',icon='ARMATURE_DATA')
         b.prop(s,'character'); b.operator('figden.detect_character',icon='VIEWZOOM')
         b.operator('figden.validate_rig')
@@ -84,6 +86,9 @@ class FIGDEN_PT_creative(bpy.types.Panel):
         else: b.label(text='Keeps existing animation and soundtrack')
         b=l.box(); b.label(text='03  Stage & camera',icon='CAMERA_DATA')
         for p in ('studio_style','studio_motion','studio_switch','studio_reactive','studio_fog'): b.prop(s,p)
+        if s.studio_reactive=='AUDIO': b.prop(s,'audio_path')
+        if s.studio_reactive=='BEAT': b.prop(s,'bpm')
+        if s.studio_switch: b.prop(s,'studio_shot_seconds')
         b.operator('figden.studio_build')
         b=l.box(); b.label(text='04  Preview & deliver',icon='RENDER_ANIMATION')
         for p in ('video_layout','studio_quality','studio_intel','video_output'): b.prop(s,p)
