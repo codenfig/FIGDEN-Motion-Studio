@@ -1,0 +1,31 @@
+name: RC validation
+on:
+  push:
+    branches: [feature/phase2-rigging, main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -v
+      - run: python scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FIGDEN-1.0.0-rc.1-test-package
+          path: dist/*
+  blender-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Blender 4.5.0
+        run: |
+          curl --fail --location --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.0-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C /tmp
+      - run: /tmp/blender-4.5.0-linux-x64/blender --background --factory-startup --python-exit-code 1 --python tests/blender_smoke.py
