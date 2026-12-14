@@ -7,6 +7,17 @@ from mathutils import Quaternion, Vector
 from .rigging import find_armature
 
 def envelope(path):
+    import os, shutil, subprocess, tempfile
+    if not str(path).lower().endswith('.wav'):
+        ffmpeg=shutil.which('ffmpeg')
+        if not ffmpeg: raise ValueError('Install FFmpeg and add it to PATH for compressed audio analysis')
+        with tempfile.TemporaryDirectory(prefix='figden_audio_') as tmp:
+            wav=os.path.join(tmp,'audio.wav')
+            subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(path),'-vn','-ac','1','-ar','22050','-c:a','pcm_s16le',wav],check=True,timeout=300,capture_output=True)
+            return envelope(wav)
+    return pcm_envelope(path)
+
+def pcm_envelope(path):
     with wave.open(path,'rb') as w:
         if w.getsampwidth()!=2 or w.getcomptype()!='NONE':
             raise ValueError('Use uncompressed 16-bit PCM WAV')
@@ -39,7 +50,7 @@ def estimate_bpm(values,dt):
 
 class FIGDEN_OT_analyze_audio(bpy.types.Operator):
     bl_idname='figden.analyze_audio'
-    bl_label='Estimate WAV Tempo'
+    bl_label='Estimate Audio Tempo'
     def execute(self,context):
         s=context.scene.figden_settings
         try:
