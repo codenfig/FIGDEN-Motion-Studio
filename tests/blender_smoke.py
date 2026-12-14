@@ -23,6 +23,13 @@ try:
     bone.name='head'
     bone.head=(0,0,1)
     bone.tail=(0,0,2)
+    from figden_motion_studio.procedural import PRESETS
+    names=sorted({track[0] for _,tracks in PRESETS.values() for track in tracks})
+    for i,name in enumerate(names):
+        if name not in rig.data.edit_bones:
+            bone=rig.data.edit_bones.new(name)
+            bone.head=(0,0,0.1+i*0.01)
+            bone.tail=(0,0,0.2+i*0.01)
     bpy.ops.object.mode_set(mode='OBJECT')
     s=bpy.context.scene.figden_settings
     s.character=rig
@@ -30,6 +37,15 @@ try:
     s.duration=2
     assert 'FINISHED' in bpy.ops.figden.generate_motion()
     assert rig.animation_data.action is not None
+    original=rig.animation_data.action
+    s.duration=0.5
+    for item in f.MOTION_ITEMS:
+        s.preset=item[0]
+        assert 'FINISHED' in bpy.ops.figden.generate_motion(),item[0]
+        assert rig.animation_data.action is not None
+    assert original.name in bpy.data.actions
+    assert 'FINISHED' in bpy.ops.figden.generate_all_motions()
+    print('FIGDEN ALL 250 PRESETS AND SEQUENCE PASS')
     s.studio_reactive='OFF'
     s.studio_fog=False
     s.studio_motion='STATIC'
