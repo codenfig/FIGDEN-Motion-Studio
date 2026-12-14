@@ -2,7 +2,7 @@
 bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'FIGDEN',
-    'version':(0,9,19),
+    'version':(0,9,20),
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'MPFB-compatible rigging tools and action-library architecture',
@@ -38,11 +38,25 @@ from .beat import CLASSES as BEAT_CLASSES
 from .dance import CLASSES as DANCE_CLASSES, STYLES
 from .mocap import CLASSES as MOCAP_CLASSES
 from .delivery import CLASSES as DELIVERY_CLASSES
+from .studio import CLASSES as STUDIO_CLASSES
 from .editor import CLASSES as EDITOR_CLASSES, FIGDEN_Clip
 
 from .retarget import CLASSES as RETARGET_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
+    studio_style: EnumProperty(name='Lighting style',items=[(x,x.title(),'') for x in ('STUDIO','CONCERT','CINEMATIC')],default='STUDIO')
+    studio_width: FloatProperty(name='Platform width (character heights)',default=4,min=2,max=12)
+    studio_floor: bpy.props.FloatVectorProperty(name='Floor color',subtype='COLOR',size=3,min=0,max=1,default=(.08,.08,.1))
+    studio_background: bpy.props.FloatVectorProperty(name='Background color',subtype='COLOR',size=3,min=0,max=1,default=(.04,.06,.12))
+    studio_power: FloatProperty(name='Light power multiplier',default=1,min=.1,max=5)
+    studio_follow: BoolProperty(name='Follow character travel',default=True)
+    studio_motion: EnumProperty(name='Camera motion',items=[(x,x.title(),'') for x in ('STATIC','ORBIT','DOLLY','PAN','ZOOM')],default='STATIC')
+    studio_switch: BoolProperty(name='Automatic camera cuts',default=True)
+    studio_shot_seconds: FloatProperty(name='Shot duration seconds',default=4,min=.5,max=60)
+    studio_reactive: EnumProperty(name='Reactive lighting',items=[('OFF','Off',''),('BEAT','BPM pulse',''),('AUDIO','WAV amplitude','')],default='OFF')
+    studio_fog: BoolProperty(name='Volumetric fog',default=False)
+    studio_quality: EnumProperty(name='Render quality',items=[(x,x.title(),'') for x in ('DRAFT','STANDARD','CINEMATIC')],default='DRAFT')
+    studio_intel: BoolProperty(name='Lightweight Intel Mac preview',default=True)
     retarget_source: PointerProperty(name='Source armature',type=bpy.types.Object)
     retarget_translation: BoolProperty(name='Transfer root travel',default=True)
     retarget_travel_scale: FloatProperty(name='Travel scale',default=1,min=0,max=4)
@@ -370,7 +384,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES
 
 def register():
     for cls in CLASSES:
