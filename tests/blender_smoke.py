@@ -46,6 +46,25 @@ try:
     assert original.name in bpy.data.actions
     assert 'FINISHED' in bpy.ops.figden.generate_all_motions()
     print('FIGDEN ALL 250 PRESETS AND SEQUENCE PASS')
+    # Isolate persistent assets from the user's actual library.
+    import tempfile
+    import figden_motion_studio.library as library
+    original_directory=library.directory
+    with tempfile.TemporaryDirectory() as tmp:
+        library.directory=lambda: Path(tmp)
+        try:
+            s.motion=original.name
+            assert 'FINISHED' in bpy.ops.figden.library_save()
+            assets=library.entries()
+            assert len(assets)==1
+            assert (Path(tmp)/assets[0]['asset']).is_file()
+            assert 'FINISHED' in bpy.ops.figden.library_load(asset=assets[0]['asset'])
+            assert s.motion!=original.name
+            from figden_motion_studio.mocap import clips_for
+            clips_for(rig,[s.motion])
+            print('FIGDEN PERSISTENT LIBRARY ROUNDTRIP PASS')
+        finally:
+            library.directory=original_directory
     s.studio_reactive='OFF'
     s.studio_fog=False
     s.studio_motion='STATIC'
