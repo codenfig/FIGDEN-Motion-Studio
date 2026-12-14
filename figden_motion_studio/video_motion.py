@@ -4,6 +4,7 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from mathutils import Vector, Matrix
 from .advanced import rig_for
@@ -161,4 +162,102 @@ class FIGDEN_OT_video_direct(bpy.types.Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
-CLASSES=(FIGDEN_OT_video_learn,FIGDEN_OT_video_direct)
+class FIGDEN_OT_video_batch(bpy.types.Operator):
+    bl_idname='figden.video_batch'
+    bl_label='Learn Multiple Dancing Videos'
+    directory:bpy.props.StringProperty(subtype='DIR_PATH')
+    files:bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement)
+    filter_glob:bpy.props.StringProperty(default='*.mp4;*.mov;*.avi;*.mkv',options={'HIDDEN'})
+    _timer=None
+    _process=None
+    _temp=None
+    def invoke(self,context,event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+    def execute(self,context):
+        try:
+            self._rig=rig_for(context)
+            self._scene=context.scene
+            s=context.scene.figden_settings
+            self._category=s.library_category
+            self._bpm=s.library_bpm
+            self._python=Path(bpy.path.abspath(s.video_python)).expanduser()
+            self._queue=[Path(self.directory)/f.name for f in self.files]
+            if not self._python.is_file() or not 1<=len(self._queue)<=100:
+                raise ValueError('Select AI Python and 1 to 100 videos')
+            if any(not p.is_file() for p in self._queue):
+                raise ValueError('Missing video')
+            self._total=len(self._queue)
+            self._done=0
+            self._failed=0
+            self._timer=context.window_manager.event_timer_add(.5,window=context.window)
+            context.window_manager.modal_handler_add(self)
+            return {'RUNNING_MODAL'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+    def cleanup_worker(self):
+        if self._process:
+            if self._process.poll() is None:
+                self._process.kill()
+            self._process.wait()
+            self._process=None
+        if self._temp:
+            self._temp.cleanup()
+            self._temp=None
+    def finish(self,context,cancel=False):
+        self.cleanup_worker()
+        if self._timer:
+            context.window_manager.event_timer_remove(self._timer)
+            self._timer=None
+        context.window_manager.progress_end()
+        self.report({'WARNING'} if cancel or self._failed else {'INFO'},f'Learned {self._done}/{self._total}; failed {self._failed}. Saved motions retained.')
+        return {'CANCELLED'} if cancel or not self._done else {'FINISHED'}
+    def cancel(self,context):
+        self.finish(context,True)
+    def modal(self,context,event):
+        if event.type=='ESC':
+            return self.finish(context,True)
+        if event.type!='TIMER' or event.timer!=self._timer:
+            return {'PASS_THROUGH'}
+        try:
+            if context.scene!=self._scene or rig_for(context)!=self._rig:
+                raise ValueError('Target scene or rig changed')
+            if self._process:
+                if self._process.poll() is None:
+                    if time.monotonic()-self._started<1800:
+                        return {'PASS_THROUGH'}
+                    self._failed+=1
+                elif self._process.returncode==0:
+                    s=context.scene.figden_settings
+                    old=(s.library_category,s.library_bpm)
+                    try:
+                        s.library_category=self._category
+                        s.library_bpm=self._bpm
+                        result=bpy.ops.figden.video_learn(filepath=str(Path(self._temp.name)/'pose.json'))
+                        if 'FINISHED' in result: self._done+=1
+                        else: self._failed+=1
+                    except Exception:
+                        self._failed+=1
+                    finally:
+                        s.library_category,s.library_bpm=old
+                else:
+                    self._failed+=1
+                self.cleanup_worker()
+                context.window_manager.progress_update(self._done+self._failed)
+            if not self._queue:
+                return self.finish(context)
+            if self._done+self._failed==0:
+                context.window_manager.progress_begin(0,self._total)
+            video=self._queue.pop(0)
+            self._temp=tempfile.TemporaryDirectory(prefix='figden_batch_')
+            output=Path(self._temp.name)/'pose.json'
+            worker=Path(__file__).with_name('video_extract_worker.py')
+            self._process=subprocess.Popen([str(self._python),str(worker),str(video),str(output)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            self._started=time.monotonic()
+            return {'PASS_THROUGH'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return self.finish(context,True)
+
+CLASSES=(FIGDEN_OT_video_learn,FIGDEN_OT_video_direct,FIGDEN_OT_video_batch)
