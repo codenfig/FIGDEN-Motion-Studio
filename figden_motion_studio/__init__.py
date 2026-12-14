@@ -3,7 +3,7 @@ bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 1 — testing only',
+    'warning':'Release candidate 2 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
