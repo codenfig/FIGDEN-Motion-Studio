@@ -19,7 +19,10 @@ Blender-native humanoid animation, choreography and music video production.
 | Guide | Contents |
 |---|---|
 | [Installation](docs/INSTALLATION.md) | Prerequisites and packaging |
-| [User guide](docs/USER_GUIDE.md) | Production workflow and troubleshooting |
+| [User manual](docs/USER_GUIDE.md) | Complete guided video production |
+| [Advanced animation](docs/ADVANCED_ANIMATION.md) | Motion, facial, IK and retargeting |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Recovery and common errors |
+| [Third-party terms](docs/THIRD_PARTY.md) | Dependency licensing review |
 | [Architecture](docs/ARCHITECTURE.md) | Module structure |
 | [Testing](docs/TESTING.md) | Evidence and acceptance checklist |
 | [Changelog](docs/CHANGELOG.md) | Development history |
