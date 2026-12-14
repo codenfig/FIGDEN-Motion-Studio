@@ -119,6 +119,7 @@ class FIGDEN_Settings(PropertyGroup):
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
     editor_clips: bpy.props.CollectionProperty(type=FIGDEN_Clip)
     editor_index: bpy.props.IntProperty(default=0,min=0)
+    autodance_auto_style: BoolProperty(name='Suggest style from tempo',default=False)
     autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category')],default='AUTO')
     creative_source: EnumProperty(name='Animation source',items=[('DANCE','Dance','Procedural dance'),('CLIPS','Clips','Edited motion capture'),('EXISTING','Existing','Keep current animation')],default='DANCE')
     editor_repeat: BoolProperty(name='Repeat arrangement to soundtrack end',default=True)
