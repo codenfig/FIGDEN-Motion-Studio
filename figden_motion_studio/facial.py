@@ -185,6 +185,94 @@ class FIGDEN_OT_gaze(bpy.types.Operator):
             return {'CANCELLED'}
         return {'FINISHED'}
 
+
+def normalized(name):
+    return re.sub(r'[^a-z0-9]', '', name.lower())
+
+def discover_mapping(keys):
+    aliases={c:[c,'viseme_'+c] for c in GROUPS if c!='X'}
+    aliases.update({'Smile':['Smile','mouthSmile'],'Frown':['Frown','mouthFrown'],
+        'Surprise':['Surprise'],'Anger':['Anger'],'Sadness':['Sadness'],
+        'Blink':['Blink','eyesClosed','eyeBlink']})
+    result={}
+    for channel,names in aliases.items():
+        candidates=[k.name for k in keys.key_blocks if k!=keys.reference_key
+                    and normalized(k.name) in {normalized(n) for n in names}]
+        if len(candidates)==1:
+            result[channel]=candidates[0]
+    return result
+
+class FIGDEN_OT_detect_face(bpy.types.Operator):
+    bl_idname='figden.detect_face'
+    bl_label='Detect Facial Mesh and Map Keys'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            rig=find_armature(s.character or context.active_object)
+            if not rig:
+                raise ValueError('Select character rig first')
+            candidates=[]
+            for obj in context.scene.objects:
+                if obj.type!='MESH' or not obj.data.shape_keys:
+                    continue
+                if not any(m.type=='ARMATURE' and m.object==rig for m in obj.modifiers):
+                    continue
+                found=discover_mapping(obj.data.shape_keys)
+                if found:
+                    candidates.append((obj,found))
+            if not candidates:
+                raise ValueError('No compatible facial shape keys on bound meshes; import or sculpt targets first')
+            candidates.sort(key=lambda pair:len(pair[1]),reverse=True)
+            if len(candidates)>1 and len(candidates[0][1])==len(candidates[1][1]):
+                raise ValueError('Ambiguous facial mesh; select and map manually')
+            mesh,found=candidates[0]
+            s.face_mesh=mesh
+            s.face_mapping=json.dumps(found)
+            missing=[c for c in CHANNELS if c!='X' and c not in found]
+            self.report({'INFO'},f'{mesh.name}: {len(found)} mapped; missing: '+', '.join(missing))
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+class FIGDEN_OT_face_layer(bpy.types.Operator):
+    bl_idname='figden.layer_face'
+    bl_label='Layer Selected Facial Shape-Key Action'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        try:
+            keys=face(context)
+            action=bpy.data.actions.get(s.motion)
+            if not action or len(action.slots)!=1 or action.slots[0].target_id_type!='KEY':
+                raise ValueError('Select a facial shape-key Action')
+            from bpy_extras.anim_utils import action_get_channelbag_for_slot
+            bag=action_get_channelbag_for_slot(action,action.slots[0])
+            if not bag or not len(bag.fcurves):
+                raise ValueError('Action has no curves')
+            for curve in bag.fcurves:
+                keys.path_resolve(curve.data_path)
+            ad=keys.animation_data_create()
+            if ad.use_tweak_mode or ad.action:
+                raise ValueError('Exit tweak mode and stash active shape-key Action before layering')
+            track=ad.nla_tracks.new()
+            try:
+                track.name='FIGDEN '+action.name
+                strip=track.strips.new(action.name,context.scene.frame_current,action)
+                strip.action_slot=action.slots[0]
+                strip.blend_type='COMBINE'
+                strip.extrapolation='NOTHING'
+                strip.influence=s.layer_weight
+            except Exception:
+                ad.nla_tracks.remove(track)
+                raise
+            self.report({'INFO'},'Created facial NLA layer on '+keys.name)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
 class FIGDEN_PT_face(bpy.types.Panel):
     bl_label='Facial Animation'
     bl_idname='FIGDEN_PT_face'
@@ -194,6 +282,7 @@ class FIGDEN_PT_face(bpy.types.Panel):
     def draw(self,context):
         s=context.scene.figden_settings
         col=self.layout.column()
+        col.operator('figden.detect_face')
         col.prop(s,'face_mesh')
         col.prop(s,'face_mapping')
         col.prop(s,'phoneme_path')
@@ -205,5 +294,8 @@ class FIGDEN_PT_face(bpy.types.Panel):
         col.prop(s,'gaze_yaw')
         col.prop(s,'gaze_pitch')
         col.operator('figden.eye_gaze')
+        col.prop_search(s,'motion',bpy.data,'actions')
+        col.prop(s,'layer_weight')
+        col.operator('figden.layer_face')
 
-CLASSES=(FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_PT_face)
+CLASSES=(FIGDEN_OT_visemes,FIGDEN_OT_expression,FIGDEN_OT_blink,FIGDEN_OT_gaze,FIGDEN_OT_detect_face,FIGDEN_OT_face_layer,FIGDEN_PT_face)
