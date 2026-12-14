@@ -1,0 +1,29 @@
+"""Build deterministic installable ZIP and SHA256 sidecar."""
+from pathlib import Path
+import hashlib
+import zipfile
+import ast
+ROOT=Path(__file__).resolve().parents[1]
+def build():
+    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-rc.1.zip'
+    out.parent.mkdir(exist_ok=True)
+    sources=sorted((ROOT/'figden_motion_studio').glob('*.py'))
+    assert sources and (ROOT/'figden_motion_studio/__init__.py').is_file()
+    with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
+        for p in sources:
+            ast.parse(p.read_text(encoding='utf-8'),filename=str(p))
+            info=zipfile.ZipInfo(p.relative_to(ROOT).as_posix(),(2020,1,1,0,0,0))
+            info.compress_type=zipfile.ZIP_DEFLATED
+            info.external_attr=0o644<<16
+            z.writestr(info,p.read_bytes())
+        for name in ('README.md','AUTHORS.md'):
+            info=zipfile.ZipInfo('figden_motion_studio/'+name,(2020,1,1,0,0,0))
+            info.compress_type=zipfile.ZIP_DEFLATED
+            z.writestr(info,(ROOT/name).read_bytes())
+    with zipfile.ZipFile(out) as z:
+        assert z.testzip() is None
+        assert 'figden_motion_studio/__init__.py' in z.namelist()
+    digest=hashlib.sha256(out.read_bytes()).hexdigest()
+    out.with_suffix('.zip.sha256').write_text(digest+'  '+out.name+'\n')
+    print(out,digest)
+if __name__=='__main__': build()
