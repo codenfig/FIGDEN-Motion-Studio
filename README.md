@@ -4,7 +4,7 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.1 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.2 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
@@ -37,3 +37,6 @@ Initial Linux CI smoke and packaging passed in [run 11](https://github.com/coden
 ![Architecture](docs/images/architecture.svg)
 
 **Made by Michael Baltazar Chambi**
+
+## Creative Studio
+Open the FIGDEN Create sidebar tab. Select a compatible rig, choose Dance, Clips or Existing animation, configure soundtrack, stage, camera and output. Save a backup, Prepare Complete Music Video, inspect the production report and camera preview, then Render Final MP4. Preparation may partially modify the scene if a later step fails. Rendering requires local Blender and compatible graphics hardware.
