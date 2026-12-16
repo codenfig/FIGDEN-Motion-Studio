@@ -121,6 +121,13 @@ if full:
         clips_for(fig,[b.name])
         assert 'upper_arm.R' in ' '.join(c.data_path for c in action_get_channelbag_for_slot(b,b.slots[0]).fcurves)
         assert mixamo_mapping(native,fig)['forearm.R']=='lowerarm01.R'
+        s.retarget_source=native
+        s.retarget_translation=True
+        scene.frame_start=1; scene.frame_end=10
+        assert 'FINISHED' in bpy.ops.figden.map_mixamo()
+        assert 'FINISHED' in bpy.ops.figden.retarget_motion()
+        clips_for(fig,[s.motion])
+        s.retarget_translation=False
         s.duration=2; s.dance_music=False
         a=dance(bpy.context)
         clips_for(fig,[a.name])
@@ -130,11 +137,34 @@ if full:
             rate=8000
             with wave.open(str(p),'wb') as w:
                 w.setparams((1,2,rate,0,'NONE','not compressed'))
-                w.writeframes(b''.join(struct.pack('<h',int(12000*math.sin(2*math.pi*220*i/rate)) if i%(rate//2)<rate//20 else 0) for i in range(rate*8)))
+                w.writeframes(b''.join(struct.pack('<h',int(12000*math.sin(2*math.pi*220*i/rate)) if i%(rate//2)<rate//20 else 0) for i in range(rate*12)))
             s.audio_path=str(p); s.autodance_source='PROCEDURAL'; s.autodance_auto_style=False
             assert 'FINISHED' in bpy.ops.figden.autodance()
             assert fig.animation_data.action.get('figden_music_dynamics')
-            assert scene.frame_end>=8*scene.render.fps-1
+            assert scene.frame_end>=12*scene.render.fps-1
+        import json
+        import figden_motion_studio.library as lib
+        original_directory=lib.directory
+        with tempfile.TemporaryDirectory() as tmp:
+            lib.directory=lambda: Path(tmp)
+            try:
+                pts=[[0,0,0,1] for _ in range(33)]
+                for i,p in {7:(.06,-.72,0),8:(-.06,-.72,0),11:(.18,-.55,0),12:(-.18,-.55,0),
+                    13:(.36,-.45,0),14:(-.36,-.45,0),15:(.52,-.4,0),16:(-.52,-.4,0),
+                    23:(.1,-.1,0),24:(-.1,-.1,0),25:(.1,.3,0),26:(-.1,.3,0),
+                    27:(.1,.65,0),28:(-.1,.65,0),31:(.1,.68,-.12),32:(-.1,.68,-.12)}.items():
+                    pts[i]=[*p,1]
+                pose=Path(tmp)/'pose.json'
+                pose.write_text(json.dumps({'schema':1,'format':'mediapipe_pose_world','frames':[
+                    {'time':i*.1,'points':pts,'anchor':[.5+i*.01,.5,.5]} for i in range(4)]}))
+                assert 'FINISHED' in bpy.ops.figden.video_learn(filepath=str(pose))
+                pose.unlink()
+                assets=lib.entries()
+                assert len(assets)==1 and assets[0].get('rig_profile')
+                assert len(list(Path(tmp).iterdir()))==2
+                assert 'FINISHED' in bpy.ops.figden.library_load(asset=assets[0]['asset'])
+            finally:
+                lib.directory=original_directory
         assert set(fig.pose.bones.keys())==names
         assert con.mute
         print('FIGDEN 57 presets, sequence, portable retarget, dance and AutoDance PASS')
