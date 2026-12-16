@@ -10,6 +10,7 @@ from .release_tools import rig_for
 from .facial import timed_cues, curves_action
 from .audio import envelope, estimate_bpm
 from .procedural import PRESETS, MOTION_ITEMS
+from .universal_rig import resolve, ik_tip
 
 class FIGDEN_OT_poles(bpy.types.Operator):
     bl_idname='figden.calibrate_poles'
@@ -21,11 +22,12 @@ class FIGDEN_OT_poles(bpy.types.Operator):
             rig=rig_for(context)
             plans=[]
             for side in ('L','R'):
-                for upper,lower in (('upperleg01','lowerleg02'),('upperarm01','lowerarm02')):
-                    tip=rig.pose.bones.get(lower+'.'+side)
-                    base=rig.pose.bones.get(upper+'.'+side)
+                for upper,lower in (('upperleg01','lowerleg01'),('upperarm01','lowerarm01')):
+                    mapping=resolve(rig)
+                    tip=ik_tip(rig,lower+'.'+side,mapping)
+                    base=rig.pose.bones.get(mapping.get(upper+'.'+side,''))
                     if not tip or not base:
-                        raise ValueError('Missing MPFB limb bones')
+                        raise ValueError('Unmapped limb bones')
                     con=tip.constraints.get('FIGDEN IK')
                     if not con or con.type!='IK' or con.influence!=0 or con.pole_target:
                         raise ValueError('Create IK targets, set influence to zero and remove existing poles first')
@@ -38,7 +40,7 @@ class FIGDEN_OT_poles(bpy.types.Operator):
                         raise ValueError('Unexpected limb hierarchy')
                     a=base.bone.head_local
                     z=tip.bone.tail_local
-                    joint=rig.data.bones[lower.replace('02','01')+'.'+side].head_local
+                    joint=rig.data.bones[mapping[lower+'.'+side]].head_local
                     axis=z-a
                     if axis.length<1e-6:
                         raise ValueError('Degenerate limb')
@@ -77,7 +79,7 @@ class FIGDEN_OT_foot_lock(bpy.types.Operator):
             rig=rig_for(context)
             plans=[]
             for side in ('L','R'):
-                bone=rig.pose.bones.get('lowerleg02.'+side)
+                bone=ik_tip(rig,'lowerleg01.'+side)
                 con=bone.constraints.get('FIGDEN IK') if bone else None
                 if not con or con.type!='IK' or not con.target or not con.pole_target or con.influence!=0:
                     raise ValueError('Calibrate leg IK poles and set influence to zero first')
@@ -180,3 +182,4 @@ class FIGDEN_PT_pending(bpy.types.Panel):
         col.operator('figden.beat_markers')
 
 CLASSES=(FIGDEN_OT_poles,FIGDEN_OT_foot_lock,FIGDEN_OT_recognize,FIGDEN_OT_beat_markers,FIGDEN_PT_pending)
+

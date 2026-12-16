@@ -9,7 +9,7 @@ bl_info = {
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.4'
+RELEASE_VERSION = '1.0.0-rc.5'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -53,6 +53,7 @@ from .library_automation import CLASSES as LEARNING_AUTO_CLASSES
 from .library_backup import CLASSES as BACKUP_CLASSES
 from .neural import CLASSES as NEURAL_CLASSES
 from .autodance import CLASSES as AUTODANCE_CLASSES
+from .rig_compatibility import CLASSES as RIG_COMPAT_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
     video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
@@ -119,6 +120,7 @@ class FIGDEN_Settings(PropertyGroup):
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
     editor_clips: bpy.props.CollectionProperty(type=FIGDEN_Clip)
     editor_index: bpy.props.IntProperty(default=0,min=0)
+    rig_mapping_json: StringProperty(name='Semantic mapping JSON',default='{}')
     autodance_foot_lock: BoolProperty(name='Correct planted feet (experimental)',default=False)
     autodance_auto_style: BoolProperty(name='Suggest style from tempo',default=False)
     autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category')],default='AUTO')
@@ -155,7 +157,7 @@ class FIGDEN_Settings(PropertyGroup):
 
 class FIGDEN_OT_detect(Operator):
     bl_idname='figden.detect_character'
-    bl_label='Detect MPFB Character'
+    bl_label='Detect Humanoid Character'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         s=context.scene.figden_settings
@@ -346,7 +348,9 @@ class FIGDEN_OT_sequence(Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
         s.motion=action.name
-        self.report({'INFO'},'Created '+action.name)
+        skipped=action.get('figden_skipped_presets','')
+        suffix='; skipped %d incompatible presets' % len(skipped.split(', ')) if skipped else ''
+        self.report({'WARNING'} if skipped else {'INFO'},'Created '+action.name+suffix)
         return {'FINISHED'}
 
 class FIGDEN_OT_preview(Operator):
@@ -404,7 +408,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES
 
 def register():
     for cls in CLASSES:
@@ -416,3 +420,4 @@ def unregister():
         del bpy.types.Scene.figden_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
+

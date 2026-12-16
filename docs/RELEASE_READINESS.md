@@ -1,4 +1,4 @@
-# FIGDEN 1.0.0-rc.2
+# FIGDEN 1.0.0-rc.5
 Made by Michael Baltazar Chambi
 
 Internal release candidate; not stable or approved for public distribution. Blender metadata uses numeric (1,0,0) with a separate RC label.
@@ -17,4 +17,5 @@ Run python -m unittest discover -s tests -v, python scripts/package.py, and Blen
 
 No public release or tag is created by this workflow. Artifacts are internal test packages.
 
-RC2 adds the Creative Studio dashboard; test all three sources and actual MP4 rendering before sign-off.
+RC5 adds the Universal Rig Compatibility panel; test all three sources and actual MP4 rendering before sign-off.
+

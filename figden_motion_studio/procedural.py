@@ -3,58 +3,10 @@ import bpy
 import math
 from bpy_extras.anim_utils import action_get_channelbag_for_slot
 
-def head_turn(scene, rig, duration=4.0, intensity=0.7, loop=True, axis='Y'):
-    if rig.type != 'ARMATURE' or 'head' not in rig.pose.bones:
-        raise ValueError('Select an armature with a head bone')
-    if duration <= 0 or not 0 <= intensity <= 1 or axis not in 'XYZ':
-        raise ValueError('Invalid motion settings')
-    if rig.data.pose_position != 'POSE':
-        raise ValueError('Switch armature from Rest Position to Pose Position')
-    head = rig.pose.bones['head']
-    fps = scene.render.fps / scene.render.fps_base
-    span = max(4, round(duration * fps))
-    ad = rig.animation_data_create()
-    if ad.use_tweak_mode:
-        raise ValueError('Exit NLA tweak mode first')
-    old = ad.action
-    old_slot = ad.action_slot
-    old_mode = head.rotation_mode
-    old_basis = head.matrix_basis.copy()
-    if old:
-        old.use_fake_user = True
-    action = bpy.data.actions.new('FIGDEN Head Turn')
-    action.use_fake_user = True
-    try:
-        ad.action = action
-        head.rotation_mode = 'XYZ'
-        base = head.rotation_euler.copy()
-        for fraction, sign in [(0,0),(.25,1),(.5,0),(.75,-1),(1,0)]:
-            head.rotation_euler = base.copy()
-            head.rotation_euler['XYZ'.index(axis)] += math.radians(35)*intensity*sign
-            if not head.keyframe_insert('rotation_euler', frame=1+round(span*fraction), group='Head'):
-                raise RuntimeError('Could not insert head keyframe')
-        bag = action_get_channelbag_for_slot(action, ad.action_slot)
-        if bag is None:
-            raise RuntimeError('Action channel bag not found')
-        for curve in bag.fcurves:
-            for key in curve.keyframe_points:
-                key.interpolation = 'BEZIER'
-                key.handle_left_type = key.handle_right_type = 'AUTO_CLAMPED'
-            if loop:
-                curve.modifiers.new('CYCLES')
-        scene.frame_start = 1
-        scene.frame_end = span if loop else span+1
-        scene.frame_set(1)
-        return action
-    except Exception:
-        ad.action = old
-        if old and old_slot:
-            ad.action_slot = old_slot
-        head.rotation_mode = old_mode
-        head.matrix_basis = old_basis
-        bpy.data.actions.remove(action)
-        raise
+from .universal_rig import resolve, preset_tracks, rotation_offset, family, require_fk
 
+def head_turn(scene, rig, duration=4.0, intensity=0.7, loop=True, axis='Y'):
+    return generate_motion(scene,rig,'HEAD_TURN',duration,intensity,loop,axis)
 
 # Each track: native MPFB bone, local axis, five angular offsets in degrees.
 PRESETS = {
@@ -158,56 +110,62 @@ for side in ('L','R'):
 MOTION_ITEMS = [('HEAD_TURN','Head Turn','')] + [(k,v[0],'Experimental local-axis motion') for k,v in PRESETS.items()]
 
 def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axis='Y'):
-    if preset == 'HEAD_TURN':
-        return head_turn(scene,rig,duration,intensity,loop,axis)
     if rig.type != 'ARMATURE' or rig.data.pose_position != 'POSE':
         raise ValueError('Select an armature in Pose Position')
-    if duration <= 0 or not 0 <= intensity <= 1:
+    if duration <= 0 or not 0 <= intensity <= 1 or axis not in ('X','Y','Z'):
         raise ValueError('Invalid motion settings')
-    label, tracks = PRESETS[preset]
-    missing = [name for name,_,_ in tracks if name not in rig.pose.bones]
-    if missing:
-        raise ValueError('Missing MPFB bones: '+', '.join(missing))
-    ad = rig.animation_data_create()
-    if ad.use_tweak_mode:
-        raise ValueError('Exit NLA tweak mode first')
-    old, slot = ad.action, ad.action_slot
-    bones = {name:rig.pose.bones[name] for name,_,_ in tracks}
-    saved = {name:(bone.rotation_mode,bone.matrix_basis.copy()) for name,bone in bones.items()}
-    if old:
-        old.use_fake_user = True
-    action = bpy.data.actions.new('FIGDEN '+label)
-    action.use_fake_user = True
-    span = max(4,round(duration*scene.render.fps/scene.render.fps_base))
+    label, tracks = ('Head Turn',[('head',axis,(0,35,0,-35,0))]) if preset=='HEAD_TURN' else PRESETS[preset]
+    mapping=resolve(rig)
+    prepared,missing=preset_tracks(rig,tracks,mapping)
+    native=family(rig,mapping)=='MPFB'
+    bones={name:rig.pose.bones[name] for _,name,_,_ in prepared}
+    require_fk(rig,bones.values())
+    if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
+        raise ValueError('Use Euler or quaternion rotation modes')
+    ad=rig.animation_data_create()
+    if ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks):
+        raise ValueError('Exit NLA tweak mode and mute active tracks first')
+    old,slot=ad.action,ad.action_slot
+    if old: old.use_fake_user=True
+    action=bpy.data.actions.new('FIGDEN '+label)
+    action.use_fake_user=True
+    span=max(4,round(duration*scene.render.fps/scene.render.fps_base))
+    timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe)
     try:
-        ad.action = action
-        for name, local_axis, angles in tracks:
-            bone = bones[name]
-            bone.rotation_mode = 'XYZ'
-            base = bone.rotation_euler.copy()
-            for i, angle in enumerate(angles):
-                bone.rotation_euler = base.copy()
-                bone.rotation_euler['XYZ'.index(local_axis)] += math.radians(angle)*intensity
-                if not bone.keyframe_insert('rotation_euler',frame=1+round(span*i/4),group=name):
-                    raise RuntimeError('Keyframe failed: '+name)
-        bag = action_get_channelbag_for_slot(action,ad.action_slot)
-        if bag is None:
-            raise RuntimeError('Missing action channels')
-        for curve in bag.fcurves:
-            for key in curve.keyframe_points:
-                key.interpolation = 'BEZIER'
-                key.handle_left_type = key.handle_right_type = 'AUTO_CLAMPED'
-            if loop:
-                curve.modifiers.new('CYCLES')
-        scene.frame_start = 1
-        scene.frame_end = span if loop else span+1
+        newslot=action.slots.new(id_type='OBJECT',name=rig.name)
+        bag=action.layers.new('Motion').strips.new(type='KEYFRAME').channelbag(newslot,ensure=True)
+        for role,name,local_axis,angles in prepared:
+            bone=bones[name]
+            quat=bone.rotation_mode=='QUATERNION'
+            path=bone.path_from_id('rotation_quaternion' if quat else 'rotation_euler')
+            base=bone.matrix_basis.to_quaternion()
+            previous=None
+            samples=[]
+            for i,angle in enumerate(angles):
+                q=base @ rotation_offset(bone,role,local_axis,math.radians(angle)*intensity,native)
+                if quat and previous is not None and q.dot(previous)<0: q.negate()
+                values=q if quat else (q.to_euler(bone.rotation_mode,previous) if previous is not None else q.to_euler(bone.rotation_mode))
+                previous=values.copy()
+                samples.append((1+round(span*i/4),values))
+            for j in range(len(samples[0][1])):
+                curve=bag.fcurves.new(path,index=j)
+                for frame,values in samples:
+                    key=curve.keyframe_points.insert(frame,values[j])
+                    key.interpolation='BEZIER'
+                    key.handle_left_type=key.handle_right_type='AUTO_CLAMPED'
+                if loop: curve.modifiers.new('CYCLES')
+                curve.update()
+        if missing: action['figden_optional_roles_missing']=', '.join(missing)
+        ad.action=action
+        ad.action_slot=newslot
+        scene.frame_start=1
+        scene.frame_end=span if loop else span+1
         scene.frame_set(1)
         return action
     except Exception:
-        ad.action = old
-        if old and slot:
-            ad.action_slot = slot
-        for name,bone in bones.items():
-            bone.rotation_mode,bone.matrix_basis = saved[name]
+        ad.action=old
+        if old and slot: ad.action_slot=slot
         bpy.data.actions.remove(action)
+        scene.frame_start,scene.frame_end=timeline[:2]
+        scene.frame_set(timeline[2],subframe=timeline[3])
         raise

@@ -3,6 +3,7 @@ import bpy
 import math
 from mathutils import Quaternion, Vector
 from .procedural import PRESETS, MOTION_ITEMS
+from .universal_rig import resolve, preset_tracks, rotation_offset, family, require_fk
 
 def generate_sequence(scene, rig, clips, intensity=.7, transition=.25, exact_grid=None):
     if rig.type != 'ARMATURE' or rig.data.pose_position != 'POSE':
@@ -10,19 +11,20 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25, exact_gri
     if not clips or not 0 <= intensity <= 1 or transition < 0:
         raise ValueError('Invalid sequence settings')
     fps = scene.render.fps / scene.render.fps_base
+    mapping=resolve(rig)
+    native=family(rig,mapping)=='MPFB'
     prepared = []
     for preset, seconds in clips:
         if not math.isfinite(seconds) or seconds <= 0:
             raise ValueError('Invalid clip duration')
         tracks = [('head','Y',(0,35,0,-35,0))] if preset == 'HEAD_TURN' else PRESETS[preset][1]
-        prepared.append((tracks,max(4,round(seconds*fps))))
+        mapped,_=preset_tracks(rig,tracks,mapping)
+        prepared.append((mapped,max(4,round(seconds*fps))))
     if exact_grid is not None:
         if len(exact_grid)!=len(prepared)+1 or any(not math.isfinite(x) for x in exact_grid) or any(b-a<1 for a,b in zip(exact_grid,exact_grid[1:])):
             raise ValueError('Invalid absolute beat grid')
-    names = sorted({name for tracks,_ in prepared for name,_,_ in tracks})
-    missing = [name for name in names if name not in rig.pose.bones]
-    if missing:
-        raise ValueError('Missing bones: '+', '.join(missing))
+    names = sorted({name for tracks,_ in prepared for _,name,_,_ in tracks})
+    require_fk(rig,[rig.pose.bones[n] for n in names])
     ad = rig.animation_data_create()
     if ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks):
         raise ValueError('Exit tweak mode and mute existing NLA tracks first')
@@ -46,15 +48,15 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25, exact_gri
             if exact_grid is not None:
                 frame=exact_grid[clip_index]
                 span=exact_grid[clip_index+1]-frame
-            offsets = {n:(axis,angles) for n,axis,angles in tracks}
+            offsets = {n:(role,axis,angles) for role,n,axis,angles in tracks}
             for i in range(5):
                 at = frame+span*i/4 if exact_grid is not None else frame+round(span*i/4)
                 if exact_grid is not None and i==4 and clip_index<len(prepared)-1:
                     continue
                 for n in names:
                     bone = rig.pose.bones[n]
-                    axis,angles = offsets.get(n,('X',(0,0,0,0,0)))
-                    q = Quaternion(axes[axis],math.radians(angles[i])*intensity)
+                    role,axis,angles = offsets.get(n,('','X',(0,0,0,0,0)))
+                    q = rotation_offset(bone,role,axis,math.radians(angles[i])*intensity,native)
                     if bone.rotation_mode == 'QUATERNION':
                         values = q
                         path = 'rotation_quaternion'
@@ -92,4 +94,17 @@ def generate_sequence(scene, rig, clips, intensity=.7, transition=.25, exact_gri
         raise
 
 def all_motions(scene, rig, duration=4, intensity=.7, transition=.25):
-    return generate_sequence(scene,rig,[(item[0],duration) for item in MOTION_ITEMS],intensity,transition)
+    mapping=resolve(rig)
+    clips=[]
+    skipped=[]
+    for item in MOTION_ITEMS:
+        preset=item[0]
+        try:
+            preset_tracks(rig,[('head','Y',(0,35,0,-35,0))] if preset=='HEAD_TURN' else PRESETS[preset][1],mapping)
+            clips.append((preset,duration))
+        except ValueError:
+            skipped.append(preset)
+    action=generate_sequence(scene,rig,clips,intensity,transition)
+    action['figden_skipped_presets']=', '.join(skipped)
+    return action
+

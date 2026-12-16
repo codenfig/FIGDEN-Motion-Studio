@@ -1,12 +1,12 @@
 # FIGDEN Motion Studio — User manual
 
-Version 1.0.0-rc.2 | Blender 4.5 LTS | Release candidate
+Version 1.0.0-rc.5 | Blender 4.5 LTS | Release candidate
 
 ![Workflow](images/workflow.svg)
 
 ## 1. Start here
 
-Install using [Installation](INSTALLATION.md). Open a saved copy of your character project, switch to Object Mode, press N in the 3D Viewport and choose **FIGDEN Create**. The separate FIGDEN tab contains advanced tools. Save incremental backups before generating or replacing animation.
+Install using [Installation](INSTALLATION.md). Open a saved copy of your character project, switch to Object Mode, press N in the 3D Viewport and choose **FIGDEN**. All tools share this sidebar tab. Save incremental backups before generating or replacing animation.
 
 ## 2. Character
 
@@ -51,4 +51,5 @@ See [Advanced animation](ADVANCED_ANIMATION.md) for presets, retargeting, clip e
 - Full timeline is restored after test rendering.
 - Final MP4 plays from beginning to end with correct orientation and audio.
 
-This manual describes implemented controls, not a guarantee of successful rendering on every platform. RC2 runtime acceptance and visual quality remain unverified.
+This manual describes implemented controls, not a guarantee of successful rendering on every platform. RC5 runtime acceptance and visual quality remain unverified.
+

@@ -9,6 +9,7 @@ from pathlib import Path
 from mathutils import Vector, Matrix
 from .advanced import rig_for
 from .mocap import clips_for
+from .universal_rig import resolve, require, require_fk, travel_bone
 
 # MediaPipe anatomical left/right, mapped to MPFB.
 MAP={'upperarm01.L':(11,13),'lowerarm01.L':(13,15),
@@ -35,9 +36,21 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                 raise ValueError('Select FIGDEN extracted pose JSON')
             frames=data['frames']
             if not 2<=len(frames)<=54000: raise ValueError('Invalid frame count')
-            bones={n:rig.pose.bones[n] for n in MAP}
-            torso=[n for n in ('root','spine05','spine03','spine01','head') if n in rig.pose.bones]
-            bones.update({n:rig.pose.bones[n] for n in torso})
+            mapping=resolve(rig)
+            require(mapping,tuple(MAP)+('root','spine05','head'))
+            bones={n:rig.pose.bones[mapping[n]] for n in MAP}
+            torso=[n for n in ('root','spine05','spine03','spine01','head') if n in mapping]
+            bones.update({n:rig.pose.bones[mapping[n]] for n in torso})
+            require_fk(rig,bones.values())
+            root=travel_bone(rig,mapping)
+            if root: require_fk(rig,[root])
+            # Process ancestors before descendants, including rigs with intervening bones.
+            def depth(n):
+                p=bones[n].parent
+                d=0
+                while p: d+=1; p=p.parent
+                return d
+            roles=sorted(bones,key=depth)
             if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
                 raise ValueError('Use Euler or quaternion rotation modes')
             fps=context.scene.render.fps/context.scene.render.fps_base
@@ -61,8 +74,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     if v<.55 or not all(math.isfinite(a) for a in (x,y,z,v)): return None
                     return Vector((x,z,-y))
                 anchor=item.get('anchor')
-                root=bones.get('root')
-                if root and not root.parent and anchor and len(anchor)==3 and all(math.isfinite(v) for v in anchor) and anchor[2]>.01:
+                if root and not root.parent and not root.bone.use_connect and anchor and len(anchor)==3 and all(math.isfinite(v) for v in anchor) and anchor[2]>.01:
                     if anchor0 is None: anchor0=anchor
                     height=max(b.head_local.z for b in rig.data.bones)-min(b.head_local.z for b in rig.data.bones)
                     delta=Vector(((anchor[0]-anchor0[0])*height*.3/anchor0[2],0,-(anchor[1]-anchor0[1])*height*.3/anchor0[2]))
@@ -70,7 +82,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     local=root.bone.matrix_local.to_3x3().inverted() @ travel
                     for i,v in enumerate(local): tracks.setdefault((root.path_from_id('location'),i),[]).extend((1+t*fps,v))
                 desired={}
-                for n in torso+list(MAP):
+                for n in roles:
                     if n in torso:
                         l,r,hl,hr=[point(i) for i in (11,12,23,24)]
                         if any(v is None for v in (l,r,hl,hr)): continue
@@ -112,7 +124,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     local=rest.inverted() @ world if not bone.parent else rest.inverted() @ bone.parent.bone.matrix_local.to_quaternion() @ parent_pose.inverted() @ world
                     if n in previous: local=previous[n].slerp(local,.45)
                     previous[n]=local
-                    desired[n]=(parent_pose @ bone.parent.bone.matrix_local.to_quaternion().inverted() @ rest @ local) if bone.parent else rest @ local
+                    desired[bone.name]=(parent_pose @ bone.parent.bone.matrix_local.to_quaternion().inverted() @ rest @ local) if bone.parent else rest @ local
                     prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
                     if prop=='rotation_quaternion':
                         value=local
@@ -278,3 +290,4 @@ class FIGDEN_OT_video_batch(bpy.types.Operator):
             return self.finish(context,True)
 
 CLASSES=(FIGDEN_OT_video_learn,FIGDEN_OT_video_direct,FIGDEN_OT_video_batch)
+

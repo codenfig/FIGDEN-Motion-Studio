@@ -3,6 +3,7 @@ import bpy
 import math
 from pathlib import Path
 from .advanced import rig_for
+from .universal_rig import ik_tip
 from .library import entries
 from .mocap import clips_for
 from bpy_extras.anim_utils import action_get_channelbag_for_slot
@@ -99,7 +100,7 @@ class FIGDEN_OT_correct_learned_feet(bpy.types.Operator):
         try:
             rig=rig_for(context)
             for side in ('L','R'):
-                bone=rig.pose.bones.get('lowerleg02.'+side)
+                bone=ik_tip(rig,'lowerleg01.'+side)
                 con=bone.constraints.get('FIGDEN IK') if bone else None
                 if not con or not con.pole_target or con.influence!=0:
                     raise ValueError('Set up calibrated FIGDEN IK poles with zero influence first')
@@ -109,3 +110,4 @@ class FIGDEN_OT_correct_learned_feet(bpy.types.Operator):
             return {'CANCELLED'}
 
 CLASSES=(FIGDEN_OT_classify_motion,FIGDEN_OT_batch_fbx,FIGDEN_OT_correct_learned_feet)
+

@@ -1,6 +1,7 @@
 """Manual IK targets and action-layer workflow for MPFB rigs."""
 import bpy
 from .rigging import find_armature
+from .universal_rig import ik_tip, resolve
 
 def rig_for(context):
     rig=find_armature(context.scene.figden_settings.character or context.active_object)
@@ -15,11 +16,14 @@ class FIGDEN_OT_ik(bpy.types.Operator):
     def execute(self,context):
         try:
             rig=rig_for(context)
-            names=['lowerleg02.L','lowerleg02.R','lowerarm02.L','lowerarm02.R']
-            if any(n not in rig.pose.bones for n in names):
-                raise ValueError('Expected MPFB limb bones are missing')
-            for n in names:
-                bone=rig.pose.bones[n]
+            mapping=resolve(rig)
+            tips=[ik_tip(rig,n+'.'+side,mapping) for side in ('L','R') for n in ('lowerleg01','lowerarm01')]
+            if any(b is None for b in tips):
+                raise ValueError('Map all four lower limb roles before creating IK targets')
+            if any(any(c.type=='IK' and c.name!='FIGDEN IK' for c in b.constraints) for b in tips):
+                raise ValueError('Existing rig IK detected; do not create duplicate constraints')
+            for bone in tips:
+                n=bone.name
                 if bone.constraints.get('FIGDEN IK'):
                     continue
                 target=bpy.data.objects.new('FIGDEN IK '+rig.name+' '+n,None)
@@ -102,3 +106,4 @@ class FIGDEN_PT_advanced(bpy.types.Panel):
         col.operator('figden.layer_action')
 
 CLASSES=(FIGDEN_OT_ik,FIGDEN_OT_ik_toggle,FIGDEN_OT_layer,FIGDEN_PT_advanced)
+

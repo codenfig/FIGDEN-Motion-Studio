@@ -4,6 +4,7 @@ import math
 from mathutils import Quaternion, Vector
 from .rigging import find_armature
 from .procedural import PRESETS
+from .universal_rig import resolve, preset_tracks, rotation_offset, family, require_fk
 from .facial import curves_action, bone_face_action, timed_cues, GROUPS, viseme_events
 
 PREFIX='FIGDEN Performance / '
@@ -17,21 +18,18 @@ def rig_for(context):
 
 def body_action(rig,s,start,span):
     source=[('head',s.axis,(0,35,0,-35,0))] if s.preset=='HEAD_TURN' else PRESETS[s.preset][1]
-    angles={}
-    for name,axis,values in source:
-        bone=rig.pose.bones.get(name)
-        if not bone or bone.rotation_mode=='AXIS_ANGLE':
-            raise ValueError('Unsupported body bone: '+name)
-        for i,value in enumerate(values):
-            angles.setdefault(name,[[0.,0.,0.] for _ in range(5)])[i]['XYZ'.index(axis)]+=math.radians(value)*s.intensity
+    mapping=resolve(rig)
+    mapped,_=preset_tracks(rig,source,mapping)
+    native=family(rig,mapping)=='MPFB'
+    require_fk(rig,[rig.pose.bones[n] for _,n,_,_ in mapped])
     tracks={}
-    from mathutils import Euler
-    for name,samples in angles.items():
+    for role,name,axis,values in mapped:
         bone=rig.pose.bones[name]
+        if bone.rotation_mode=='AXIS_ANGLE': raise ValueError('Unsupported rotation mode: '+name)
         quat=bone.rotation_mode=='QUATERNION'
         path=bone.path_from_id('rotation_quaternion' if quat else 'rotation_euler')
-        for i,angles3 in enumerate(samples):
-            q=Euler(angles3,'XYZ').to_quaternion()
+        for i,value in enumerate(values):
+            q=rotation_offset(bone,role,axis,math.radians(value)*s.intensity,native)
             vals=q if quat else q.to_euler(bone.rotation_mode)
             for j,v in enumerate(vals):
                 tracks.setdefault((path,j),{})[start+round(span*i/4)]=v
@@ -150,3 +148,4 @@ class FIGDEN_PT_performance(bpy.types.Panel):
         col.operator('figden.fast_preview')
 
 CLASSES=(FIGDEN_OT_performance,FIGDEN_OT_mute_performance,FIGDEN_PT_performance)
+

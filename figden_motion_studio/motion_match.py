@@ -7,6 +7,7 @@ from .library import entries
 from .editor import rows,replace_rows,validated
 from .advanced import rig_for
 from .mocap import clips_for
+from .portable_motion import compatible
 
 class FIGDEN_OT_library_choreography(bpy.types.Operator):
     bl_idname='figden.library_choreography'
@@ -24,7 +25,7 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
             bpm=estimate_bpm(values,dt)
             tempos,hop=tempo_map(values,dt,bpm)
             dynamics,_=dynamics_map(values,dt)
-            candidates=[m for m in entries() if m['category'].casefold()==s.library_category.casefold() and m['seconds']>=.5 and 30<=m['bpm']<=300]
+            candidates=[m for m in entries() if m['category'].casefold()==s.library_category.casefold() and m['seconds']>=.5 and 30<=m['bpm']<=300 and compatible(rig,m)]
             if not candidates: raise ValueError('Save motions in the selected category first')
             fps=context.scene.render.fps/context.scene.render.fps_base
             duration=len(values)*dt
@@ -43,8 +44,13 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
                 chosen=min(candidates,key=score)
                 key=chosen['asset']
                 if key not in cache:
-                    if 'FINISHED' not in bpy.ops.figden.library_load(asset=key):
-                        raise ValueError('Incompatible learned asset: '+chosen['name'])
+                    try:
+                        if 'FINISHED' not in bpy.ops.figden.library_load(asset=key):
+                            raise ValueError('Incompatible action')
+                    except (ValueError,RuntimeError):
+                        candidates.remove(chosen)
+                        if not candidates: raise ValueError('No compatible learned assets for this rig')
+                        continue
                     cache[key]=s.motion
                     loaded.append(bpy.data.actions[s.motion])
                 action,_,lo,hi=clips_for(rig,[cache[key]])[0]
@@ -78,3 +84,4 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
             return {'CANCELLED'}
 
 CLASSES=(FIGDEN_OT_library_choreography,)
+

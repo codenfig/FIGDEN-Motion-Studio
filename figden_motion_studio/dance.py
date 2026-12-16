@@ -1,10 +1,12 @@
 """Continuous procedural dance and soundtrack playback for MPFB."""
 import bpy
 import math
+import json
 import os
 import wave
 from mathutils import Vector, Quaternion, Euler
 from .advanced import rig_for
+from .universal_rig import resolve, require, require_fk, BODY_REQUIRED, DANCE_ROLES, travel_bone
 from .audio import envelope, estimate_bpm
 
 STYLES={
@@ -65,14 +67,14 @@ def dance(context):
     ad=rig.animation_data_create()
     if ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks):
         raise ValueError('Exit NLA tweak mode and mute active NLA tracks')
-    if any(c.type=='IK' and not c.mute and c.influence>0 for b in rig.pose.bones for c in b.constraints):
-        raise ValueError('Disable existing IK and remove dynamic locks first')
-    names=['root','spine05','spine03','spine01','head']
-    for side in ('L','R'):
-        names.extend(n+'.'+side for n in ('upperleg01','lowerleg01','foot','clavicle','upperarm01','lowerarm01','wrist'))
-    if any(n not in rig.pose.bones for n in names):
-        raise ValueError('Native MPFB dance bones missing')
-    bones={n:rig.pose.bones[n] for n in names}
+    mapping=resolve(rig)
+    require(mapping,BODY_REQUIRED)
+    bones={n:rig.pose.bones[mapping[n]] for n in DANCE_ROLES if n in mapping}
+    require_fk(rig,bones.values())
+    travel=travel_bone(rig,mapping)
+    if travel and (travel.bone.use_connect or travel.parent):
+        travel=None
+    if travel: require_fk(rig,[travel])
     if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
         raise ValueError('Use Euler or quaternion rotation modes')
     fps=scene.render.fps/scene.render.fps_base
@@ -124,6 +126,7 @@ def dance(context):
             for i,v in enumerate(values):
                 samples.setdefault((bones[n].path_from_id(prop),i),[]).extend((frame,v))
         def rotate(n,frame,x,y,z,base_y=0,base_x=0):
+            if n not in bones: return
             q=rest[n].inverted() @ Euler(tuple(math.radians(v) for v in (x*energy+base_x,y*energy+base_y,z*energy)),'XYZ').to_quaternion() @ rest[n]
             mode=bones[n].rotation_mode
             add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,q if mode=='QUATERNION' else q.to_euler(mode))
@@ -166,7 +169,10 @@ def dance(context):
             fade=min(1,(frame-1)/max(1,fps*.3),(end-frame)/max(1,fps*.3))
             sway*=fade; pulse*=fade
             rotate('root',frame,0,3*h*sway,5*h*sway)
-            add('root','location',frame,rest['root'].inverted() @ Vector((height*.025*h*sway*energy,0,-height*.018*b*pulse*energy)))
+            if travel:
+                local=travel.bone.matrix_local.to_quaternion().inverted() @ Vector((height*.025*h*sway*energy,0,-height*.018*b*pulse*energy))
+                for i,v in enumerate(local):
+                    samples.setdefault((travel.path_from_id('location'),i),[]).extend((frame,v))
             rotate('spine05',frame,4*b*pulse,-5*h*sway,-5*h*sway)
             rotate('spine03',frame,5*b*pulse,6*h*sway,9*h*sway)
             rotate('spine01',frame,-3*b*pulse,3*h*sway,5*h*sway)
@@ -180,7 +186,8 @@ def dance(context):
                 # Lower arms from rest using actual outward bone direction.
                 direction=bones['upperarm01.'+side].bone.tail_local-bones['upperarm01.'+side].bone.head_local
                 outward=1 if direction.x>=0 else -1
-                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*12*a*pulse,sign*12*a*phrase*fade,base_y=outward*45)
+                arm_drop=max(0,45-math.degrees(math.atan2(-direction.z,max(abs(direction.x),1e-6))))
+                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*12*a*pulse,sign*12*a*phrase*fade,base_y=outward*arm_drop)
                 rotate('lowerarm01.'+side,frame,-18*a*sign*sway,0,sign*8*a*pulse,base_x=-25*a)
                 rotate('wrist.'+side,frame,5*a*sway,0,sign*7*a*pulse)
         action=bpy.data.actions.new('FIGDEN Continuous '+s.dance_style)
@@ -195,6 +202,7 @@ def dance(context):
                 key.interpolation='BEZIER'
                 key.handle_left_type=key.handle_right_type='AUTO_CLAMPED'
             curve.update()
+        action['figden_semantic_mapping']=json.dumps(mapping)
         action['figden_dance_bpm']=bpm
         action['figden_dance_style']=s.dance_style
         if dynamics:
@@ -263,3 +271,4 @@ class FIGDEN_PT_real_dance(bpy.types.Panel):
         self.layout.operator('figden.real_dance')
 
 CLASSES=(FIGDEN_OT_real_dance,FIGDEN_PT_real_dance)
+

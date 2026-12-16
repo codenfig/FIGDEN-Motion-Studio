@@ -2,7 +2,7 @@
 Author: Michael Baltazar Chambi
 
 ## Setup
-Use Blender 4.5 LTS and a compatible native MPFB rig. Set the external Python executable in FIGDEN Library. In a separate Python 3.11 environment install numpy<2, mediapipe==0.10.21 and opencv-contrib-python==4.11.0.86. Verify wheel availability for your platform. Install FFmpeg and ensure it is visible in Blender and the worker PATH.
+Use Blender 4.5 LTS and a compatible mapped humanoid rig. Set the external Python executable in FIGDEN. In a separate Python 3.11 environment install numpy<2, mediapipe==0.10.21 and opencv-contrib-python==4.11.0.86. Verify wheel availability for your platform. Install FFmpeg and ensure it is visible in Blender and the worker PATH.
 
 ## Learn and reuse
 Select the target rig, choose a category and source BPM. Learn Dancing Video extracts landmarks locally and saves an Action. Learn Multiple Dancing Videos processes up to 100 videos sequentially; Esc cancels remaining work. Reconstruction runs on Blender's main thread. Original footage is not copied. Temporary pose JSON and decoded audio are removed on normal cleanup. A crash can leave temporary files.
@@ -16,7 +16,7 @@ Assets are stored under ~/Documents/FIGDEN/MotionLibrary/assets as paired UUID .
 Choose a category and WAV or MP3 soundtrack, then Match Learned Dance to Song. Review generated NLA clips, speed and transitions. For foot correction first calibrate leg IK poles and set existing IK influence to zero; use Correct Learned Dance Foot Contact. Review sliding and contact thresholds. Root travel from video is approximate screen-plane displacement, not metric 3D motion.
 
 ## Experimental neural synthesis
-Add 2–20 compatible Euler Actions with identical rotation channels to the Clip Editor. Set duration and choose Experimental Neural Dance Synthesis in FIGDEN Library. A small NumPy phase-conditioned neural network fits sampled rotations and interpolates example indices. It creates a separate Action for review; save manually if suitable. Model weights are not retained. This is not a music-conditioned generative model, does not reconstruct root translation or foot contacts, and has no demonstrated genre generalization.
+Add 2–20 compatible Euler Actions with identical rotation channels to the Clip Editor. Set duration and choose Experimental Neural Dance Synthesis in FIGDEN. A small NumPy phase-conditioned neural network fits sampled rotations and interpolates example indices. It creates a separate Action for review; save manually if suitable. Model weights are not retained. This is not a music-conditioned generative model, does not reconstruct root translation or foot contacts, and has no demonstrated genre generalization.
 
 ## Acceptance checklist
 - Register all operators and run existing 250-preset smoke tests.
@@ -31,3 +31,6 @@ Add 2–20 compatible Euler Actions with identical rotation channels to the Clip
 - Verify no original video is copied into the permanent library.
 
 Automated smoke tests do not establish visual quality or Intel macOS compatibility. Keep release-candidate status until these checks pass.
+
+
+For cross-rig learning and portable motion descriptors, see [Universal Rig Compatibility](UNIVERSAL_RIG.md).

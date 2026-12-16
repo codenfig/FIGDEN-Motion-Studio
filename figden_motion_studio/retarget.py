@@ -6,6 +6,7 @@ import re
 from mathutils import Quaternion, Vector
 from .release_tools import rig_for
 from .facial import curves_action
+from .universal_rig import resolve, BODY_REQUIRED, require_fk, travel_bone
 
 def pair(context):
     target=rig_for(context)
@@ -31,40 +32,24 @@ class FIGDEN_OT_map_bones(bpy.types.Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
-def normalized(name):
-    return re.sub(r'[^a-z0-9]','',name.split(':')[-1].lower())
-
 def mixamo_mapping(source,target):
-    aliases={'root':'Hips','spine05':'Spine','spine03':'Spine1','spine01':'Spine2','neck01':'Neck','head':'Head'}
-    for side,prefix in [('L','Left'),('R','Right')]:
-        for native,external in [('clavicle','Shoulder'),('upperarm01','Arm'),('lowerarm01','ForeArm'),('wrist','Hand'),('upperleg01','UpLeg'),('lowerleg01','Leg'),('foot','Foot'),('toe1-1','ToeBase')]:
-            aliases[native+'.'+side]=prefix+external
-        for i,finger in enumerate(('Thumb','Index','Middle','Ring','Pinky'),1):
-            for j in (1,2,3):
-                aliases[f'finger{i}-{j}.{side}']=f'{prefix}Hand{finger}{j}'
-    lookup={}
-    for bone in source.pose.bones:
-        key=normalized(bone.name)
-        if key.startswith('mixamorig'): key=key[9:]
-        lookup.setdefault(key,[]).append(bone.name)
-    result={}
-    for tn,sn in aliases.items():
-        candidates=lookup.get(normalized(sn),[])
-        if tn in target.pose.bones and len(candidates)==1:
-            result[tn]=candidates[0]
-    return result
+    """Match anatomical roles across supported source and target skeletons."""
+    sm,tm=resolve(source),resolve(target)
+    return {tn:sm[role] for role,tn in tm.items() if role in sm}
 
 class FIGDEN_OT_map_mixamo(bpy.types.Operator):
     bl_idname='figden.map_mixamo'
-    bl_label='Auto Map Mixamo to MPFB'
+    bl_label='Auto Map Humanoid / Mixamo'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         try:
             source,target=pair(context)
             mapping=mixamo_mapping(source,target)
-            required={'root','head','upperleg01.L','upperleg01.R','lowerleg01.L','lowerleg01.R','upperarm01.L','upperarm01.R','lowerarm01.L','lowerarm01.R'}
-            if not required.issubset(mapping):
-                raise ValueError('Missing core Mixamo bones: '+', '.join(sorted(required-set(mapping))))
+            target_roles=resolve(target)
+            source_roles=resolve(source)
+            missing=[r for r in BODY_REQUIRED if r not in target_roles or r not in source_roles]
+            if missing:
+                raise ValueError('Missing core humanoid roles: '+', '.join(missing))
             context.scene.figden_settings.retarget_mapping=json.dumps(mapping)
             self.report({'INFO'},f'Mapped {len(mapping)} bones; review before baking')
             return {'FINISHED'}
@@ -90,11 +75,12 @@ class FIGDEN_OT_retarget(bpy.types.Operator):
                 raise ValueError('Source bone names must be unique')
             if scene.frame_end-scene.frame_start>10000:
                 raise ValueError('Limit bake range to 10001 frames')
+            require_fk(target,[target.pose.bones[n] for n in mapping if n in target.pose.bones])
             plans=[]
             for tn,sn in mapping.items():
                 tb=target.pose.bones.get(tn)
                 sb=source.pose.bones.get(sn)
-                if not tb or not sb or any(not c.mute and c.influence>0 for c in tb.constraints) or tb.rotation_mode=='AXIS_ANGLE':
+                if not tb or not sb or tb.rotation_mode=='AXIS_ANGLE':
                     raise ValueError('Unsupported or missing mapped bone: '+tn)
                 # Transfer local rest-relative rotations in a common armature coordinate convention.
                 basis=(target.matrix_world @ tb.bone.matrix_local).to_quaternion().inverted() @ (source.matrix_world @ sb.bone.matrix_local).to_quaternion()
@@ -102,13 +88,15 @@ class FIGDEN_OT_retarget(bpy.types.Operator):
                 plans.append((sn,basis,tb.rotation_mode,tb.path_from_id(prop)))
             tracks={}
             previous={}
-            root_source=mapping.get('root') if s.retarget_translation else None
+            target_hip=resolve(target).get('root')
+            root_source=mapping.get(target_hip) if s.retarget_translation else None
             if s.retarget_translation and not root_source:
-                raise ValueError('Map target root to source hips first')
+                raise ValueError('Map target pelvis/root to source hips first')
             if root_source:
-                root=target.pose.bones['root']
-                if root.parent:
-                    raise ValueError('Target root must be parentless')
+                root=travel_bone(target)
+                if not root or root.bone.use_connect or root.parent:
+                    raise ValueError('Target translation requires an unconnected top-level hip or root control')
+                require_fk(target,[root])
                 def height(r):
                     z=[(r.matrix_world @ b.head_local).z for b in r.data.bones]
                     return max(z)-min(z)
@@ -173,3 +161,4 @@ class FIGDEN_PT_retarget(bpy.types.Panel):
         col.operator('figden.apply_action')
 
 CLASSES=(FIGDEN_OT_map_bones,FIGDEN_OT_map_mixamo,FIGDEN_OT_retarget,FIGDEN_PT_retarget)
+

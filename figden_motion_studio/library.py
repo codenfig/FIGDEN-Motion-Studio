@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from .advanced import rig_for
 from .mocap import clips_for
+from .portable_motion import profile, matches_profile, convert
 
 def directory():
     root=Path.home()/'Documents'/'FIGDEN'/'MotionLibrary'/'assets'
@@ -39,6 +40,7 @@ class FIGDEN_OT_library_save(bpy.types.Operator):
                     if delta>0: rates.append(abs(b.co.y-a.co.y)*fps/delta)
             energy=min(1,sum(rates)/max(1,len(rates))/3)
             meta={'energy':energy,'schema':1,'name':action.name,'asset':target.name,'frames':hi-lo,'fps':fps,'seconds':(hi-lo)/fps,'category':s.library_category,'bpm':s.library_bpm}
+            meta['rig_profile']=profile(rig,action,slot)
             temp=root/(key+'.tmp')
             temp.write_text(json.dumps(meta,indent=2),encoding='utf-8')
             os.replace(temp,root/(key+'.json'))
@@ -76,6 +78,14 @@ class FIGDEN_OT_library_load(bpy.types.Operator):
             loaded=[a for a in dst.actions if a]
             if len(loaded)!=1: raise ValueError('Could not load action')
             action=loaded[0]
+            descriptor=meta.get('rig_profile')
+            if descriptor and not matches_profile(rig,descriptor):
+                converted=convert(rig,action,descriptor)
+                loaded.append(converted)
+                clips_for(rig,[converted.name])
+                loaded.remove(action)
+                bpy.data.actions.remove(action)
+                action=converted
             clips_for(rig,[action.name])
             action.use_fake_user=True
             context.scene.figden_settings.motion=action.name
@@ -149,3 +159,4 @@ class FIGDEN_PT_library(bpy.types.Panel):
             layout.label(text=str(exc),icon='ERROR')
 
 CLASSES=(FIGDEN_OT_library_save,FIGDEN_OT_library_load,FIGDEN_OT_rate_motion,FIGDEN_PT_library)
+

@@ -8,6 +8,7 @@ from .facial import curves_action, timed_cues
 from .procedural import MOTION_ITEMS
 from .audio import envelope, estimate_bpm
 from .sequence import generate_sequence
+from .universal_rig import travel_bone, resolve, family, BODY_REQUIRED, require_fk
 
 def rig_for(context):
     rig=find_armature(context.scene.figden_settings.character or context.active_object)
@@ -23,9 +24,10 @@ class FIGDEN_OT_root_motion(bpy.types.Operator):
         try:
             s=context.scene.figden_settings
             rig=rig_for(context)
-            bone=rig.pose.bones.get('root')
-            if not bone or bone.parent or bone.constraints:
+            bone=travel_bone(rig)
+            if not bone or bone.parent or bone.bone.use_connect:
                 raise ValueError('Requires an unconstrained top-level root bone')
+            require_fk(rig,[bone])
             start=context.scene.frame_current
             end=start+max(1,round(s.duration*context.scene.render.fps/context.scene.render.fps_base))
             delta=bone.bone.matrix_local.to_3x3().inverted() @ Vector((0,s.travel_distance,0))
@@ -118,6 +120,9 @@ class FIGDEN_OT_diagnostics(bpy.types.Operator):
         try:
             rig=rig_for(context)
             lines.append(f'Rig: {rig.name}; bones: {len(rig.pose.bones)}')
+            mapping=resolve(rig)
+            lines.append(f'Rig family: {family(rig,mapping)}; mapped roles: {len(mapping)}')
+            lines.append('Unmapped body roles: '+(', '.join(n for n in BODY_REQUIRED if n not in mapping) or 'none'))
             lines.append(f'Active NLA tracks: {sum(not t.mute for t in rig.animation_data.nla_tracks) if rig.animation_data else 0}')
         except Exception as exc:
             lines.append(str(exc))
@@ -152,3 +157,4 @@ class FIGDEN_PT_release(bpy.types.Panel):
         col.operator('figden.diagnostics')
 
 CLASSES=(FIGDEN_OT_root_motion,FIGDEN_OT_audio_choreography,FIGDEN_OT_favorite,FIGDEN_OT_append_clip,FIGDEN_OT_choose_preset,FIGDEN_OT_diagnostics,FIGDEN_PT_release)
+

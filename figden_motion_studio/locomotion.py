@@ -2,6 +2,7 @@
 import bpy
 from .advanced import rig_for
 from .facial import curves_action
+from .universal_rig import resolve, ik_tip
 
 TAG='FIGDEN Dynamic Foot Lock'
 
@@ -39,28 +40,29 @@ class FIGDEN_OT_dynamic_lock(bpy.types.Operator):
                 raise ValueError('Use a range of 3 to 10001 frames')
             fps=scene.render.fps/scene.render.fps_base
             plans=[]
+            mapping=resolve(rig)
             for side in ('L','R'):
-                bone=rig.pose.bones.get('lowerleg02.'+side)
+                bone=ik_tip(rig,'lowerleg01.'+side,mapping)
                 base=bone.constraints.get('FIGDEN IK') if bone else None
                 if not base or base.type!='IK' or not base.pole_target or base.influence!=0:
                     raise ValueError('Calibrate leg IK poles and disable existing IK first')
                 if bone.constraints.get(TAG):
                     raise ValueError('Remove previous dynamic locks first')
-                plans.append((bone,base,[]))
+                plans.append((bone,base,side,[]))
             for frame in range(start,end+1):
                 scene.frame_set(frame)
                 evaluated=rig.evaluated_get(context.evaluated_depsgraph_get())
-                for bone,base,samples in plans:
+                for bone,base,side,samples in plans:
                     if base.influence!=0:
                         raise ValueError('Existing IK must remain disabled throughout range')
                     ankle=evaluated.matrix_world @ evaluated.pose.bones[bone.name].tail
-                    foot=evaluated.pose.bones.get('foot.'+bone.name[-1])
+                    foot=evaluated.pose.bones.get(mapping.get('foot.'+side,''))
                     if not foot:
                         raise ValueError('Missing foot bone')
                     sole=min((evaluated.matrix_world @ foot.head).z,(evaluated.matrix_world @ foot.tail).z)
                     samples.append((ankle.copy(),sole))
             total=0
-            for bone,base,samples in plans:
+            for bone,base,side,samples in plans:
                 flags=[]
                 for i,(pos,z) in enumerate(samples):
                     prev=samples[max(0,i-1)][0]
@@ -161,3 +163,4 @@ class FIGDEN_PT_locomotion(bpy.types.Panel):
         self.layout.operator('figden.remove_dynamic_foot_lock')
 
 CLASSES=(FIGDEN_OT_dynamic_lock,FIGDEN_OT_remove_dynamic_lock,FIGDEN_PT_locomotion)
+
