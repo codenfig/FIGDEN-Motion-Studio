@@ -3,7 +3,7 @@ import bpy
 import math
 from bpy_extras.anim_utils import action_get_channelbag_for_slot
 
-from .universal_rig import resolve, preset_tracks, rotation_offset, family, require_fk
+from .universal_rig import resolve, preset_tracks, rotation_offset, family as rig_family, require_fk
 
 def head_turn(scene, rig, duration=4.0, intensity=0.7, loop=True, axis='Y'):
     return generate_motion(scene,rig,'HEAD_TURN',duration,intensity,loop,axis)
@@ -117,7 +117,7 @@ def generate_motion(scene, rig, preset, duration=4, intensity=.7, loop=True, axi
     label, tracks = ('Head Turn',[('head',axis,(0,35,0,-35,0))]) if preset=='HEAD_TURN' else PRESETS[preset]
     mapping=resolve(rig)
     prepared,missing=preset_tracks(rig,tracks,mapping)
-    native=family(rig,mapping)=='MPFB'
+    native=rig_family(rig,mapping)=='MPFB'
     bones={name:rig.pose.bones[name] for _,name,_,_ in prepared}
     require_fk(rig,bones.values())
     if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
