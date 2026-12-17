@@ -46,12 +46,22 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     bl_idname = 'figden.bake_walk_path'
     bl_label = 'Bake Path Travel'
     bl_options = {'REGISTER','UNDO'}
+    stride_m: bpy.props.FloatProperty(name='Distance per walk cycle (m)',default=1.4,min=.1,max=5)
+    repeat_walk: bpy.props.BoolProperty(name='Synchronize walk cycle',default=True)
+    terrain: bpy.props.BoolProperty(name='Follow terrain',default=True)
+    obstacle: bpy.props.BoolProperty(name='Stop before obstacle',default=True)
+    clearance: bpy.props.FloatProperty(name='Obstacle clearance (m)',default=.35,min=.05,max=2)
+    def invoke(self,context,event):
+        return context.window_manager.invoke_props_dialog(self)
     def execute(self,context):
         scene = context.scene
         s = scene.figden_settings
         carrier = None
         rig = find_armature(s.character or context.active_object)
         old_world = None
+        track = None
+        source = None
+        slot = None
         try:
             if not rig or rig.parent or rig.constraints:
                 raise ValueError('Select an unparented armature without object constraints')
@@ -74,6 +84,57 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
             if not 1 <= count <= 10000:
                 raise ValueError('Path must span 1–10000 frame intervals')
             start = scene.frame_start
+            unit = scene.unit_settings.scale_length
+            deps = context.evaluated_depsgraph_get()
+            # Only explicitly tagged scene meshes participate in navigation queries.
+            grounds = [o for o in scene.objects if o.type=='MESH' and o.get('figden_nav_ground')]
+            obstacles = [o for o in scene.objects if o.type=='MESH' and o.get('figden_nav_obstacle')]
+            def hit(obj, origin, direction, distance):
+                e = obj.evaluated_get(deps)
+                inv = e.matrix_world.inverted()
+                local_dir = inv.to_3x3() @ direction
+                scale = local_dir.length
+                if scale < 1e-9:
+                    return None
+                ok,loc,normal,index = e.ray_cast(inv @ origin,local_dir.normalized(),distance=distance*scale)
+                return e.matrix_world @ loc if ok else None
+            samples = []
+            for i in range(count+1):
+                pos,tan = path.sample(min(length,i*speed/fps))
+                pos,tan = Vector(pos),Vector(tan)
+                if self.terrain:
+                    hits = [hit(o,pos+Vector((0,0,5/unit)),Vector((0,0,-1)),10/unit) for o in grounds]
+                    heights = [h.z for h in hits if h is not None]
+                    if heights:
+                        pos.z = max(heights)
+                if self.obstacle:
+                    forward = Vector((tan.x,tan.y,0))
+                    if forward.length > 1e-8:
+                        forward.normalize()
+                        side = Vector((-forward.y,forward.x,0))
+                        blocked = any(hit(o,pos+Vector((0,0,h/unit))+side*w/unit,forward,self.clearance/unit+speed/fps) is not None
+                            for o in obstacles for h in (.25,.8,1.4) for w in (-self.clearance,0,self.clearance))
+                        if blocked:
+                            break
+                samples.append((pos,tan))
+            if len(samples)<2:
+                raise ValueError('Path blocked at start')
+            count = len(samples)-1
+            if self.repeat_walk:
+                source,slot = ad.action,ad.action_slot
+                lo,hi = source.frame_range
+                if hi-lo < 1:
+                    raise ValueError('Walking Action needs a complete cycle')
+                cycle_frames = self.stride_m / s.navigation_speed * fps
+                track = ad.nla_tracks.new()
+                track.name = 'FIGDEN Path Walk'
+                ad.action = None
+                strip = track.strips.new('Synchronized Walk',start,source)
+                strip.action_slot = slot
+                strip.scale = cycle_frames/(hi-lo)
+                strip.repeat = max(1.0,count/cycle_frames)
+                strip.frame_end = start+count
+                strip.extrapolation = 'NOTHING'
             old_world = rig.matrix_world.copy()
             carrier = bpy.data.objects.new('FIGDEN Navigation Carrier',None)
             context.collection.objects.link(carrier)
@@ -82,8 +143,7 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
             rig.matrix_world = old_world
             origin = old_world.translation.copy()
             previous = None
-            for i in range(count+1):
-                pos,tan = path.sample(min(length,i*speed/fps))
+            for i,(pos,tan) in enumerate(samples):
                 tangent = Vector(tan)
                 yaw = math.atan2(-tangent.x,tangent.y)
                 if previous is not None:
@@ -99,9 +159,13 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                     k.interpolation = 'LINEAR'
             scene.frame_end = max(scene.frame_end,start+count)
             scene.frame_set(scene.frame_current)
-            self.report({'INFO'},'Path travel baked; repeat the in-place walk separately')
+            self.report({'INFO'},'Path travel baked; inspect stride and obstacle clearance')
             return {'FINISHED'}
         except Exception as exc:
+            if track is not None:
+                ad.nla_tracks.remove(track)
+                ad.action = source
+                ad.action_slot = slot
             if carrier:
                 rig.parent = None
                 rig.matrix_world = old_world
@@ -124,5 +188,8 @@ class FIGDEN_PT_navigation(bpy.types.Panel):
             col.prop(s,prop)
         col.label(text='Assign an in-place walk first')
         col.operator('figden.bake_walk_path')
+        col.operator('figden.dynamic_foot_lock',text='Apply Calibrated Foot Locks')
+        col.label(text='Tag ground/obstacle meshes in Custom Properties')
+        col.label(text='figden_nav_ground / figden_nav_obstacle')
 
 CLASSES = (FIGDEN_OT_create_walk_path,FIGDEN_OT_bake_walk_path,FIGDEN_PT_navigation)
