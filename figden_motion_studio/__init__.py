@@ -62,7 +62,13 @@ from .webcam_live import CLASSES as LIVE_CLASSES, stop_camera
 from .formation import CLASSES as FORMATION_CLASSES
 from .expressive_core import EMOTION_GESTURES
 
+from .motion_path import CLASSES as NAVIGATION_CLASSES
+
 class FIGDEN_Settings(PropertyGroup):
+    navigation_curve: PointerProperty(name='Walking path',type=bpy.types.Object,poll=lambda self,obj: obj.type=='CURVE')
+    navigation_speed: FloatProperty(name='Speed (m/s)',default=1.4,min=.1,max=10)
+    navigation_loops: bpy.props.IntProperty(name='Circuits',default=1,min=1,max=100)
+    navigation_turn: BoolProperty(name='Face travel direction (+Y)',default=True)
     video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
     library_category: StringProperty(name='Category',default='Dance')
     library_bpm: FloatProperty(name='Source BPM (manual)',default=120,min=30,max=300)
@@ -448,7 +454,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES
 
 def register():
     for cls in CLASSES:
