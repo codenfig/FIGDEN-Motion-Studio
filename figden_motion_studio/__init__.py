@@ -1,27 +1,224 @@
-"""FIGDEN Motion Studio, Blender 4.3+ Phase 1 add-on."""
+"""FIGDEN Motion Studio, Blender 4.5+ add-on."""
 bl_info = {
     'name':'FIGDEN Motion Studio',
-    'author':'FIGDEN',
-    'version':(0,1,0),
-    'blender':(4,3,0),
+    'author':'Michael Baltazar Chambi',
+    'version':(1,0,0),
+    'warning':'Release candidate 10 — testing only',
+    'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
-    'description':'MPFB-compatible rigging tools and action-library architecture',
+    'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
+RELEASE_VERSION = '1.0.0-rc.10'
 import bpy
-from bpy.props import PointerProperty, StringProperty
+from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
 from .rigging import detect_character, find_armature, create_basic_rig, attach_meshes
 from .motions import list_actions, assign_action, add_pose_keyframes
 
+from .procedural import head_turn, generate_motion, MOTION_ITEMS
+
+from .sequence import all_motions, generate_sequence
+
+from .production import CLASSES as PRODUCTION_CLASSES
+
+from .stage import CLASSES as STAGE_CLASSES
+
+from .audio import CLASSES as AUDIO_CLASSES
+
+from .advanced import CLASSES as ADVANCED_CLASSES
+
+from .facial import CLASSES as FACIAL_CLASSES, EXPRESSIONS
+
+from .performance import CLASSES as PERFORMANCE_CLASSES
+
+from .release_tools import CLASSES as RELEASE_CLASSES
+
+from .calibration import CLASSES as CALIBRATION_CLASSES
+from .locomotion import CLASSES as LOCOMOTION_CLASSES
+from .beat import CLASSES as BEAT_CLASSES
+from .dance import CLASSES as DANCE_CLASSES, STYLES
+from .mocap import CLASSES as MOCAP_CLASSES
+from .delivery import CLASSES as DELIVERY_CLASSES
+from .studio import CLASSES as STUDIO_CLASSES
+from .editor import CLASSES as EDITOR_CLASSES, FIGDEN_Clip
+
+from .retarget import CLASSES as RETARGET_CLASSES
+
+from .creative import CLASSES as CREATIVE_CLASSES
+from .library import CLASSES as LIBRARY_CLASSES
+from .video_motion import CLASSES as VIDEO_CLASSES
+from .motion_match import CLASSES as MATCH_CLASSES
+from .library_automation import CLASSES as LEARNING_AUTO_CLASSES
+from .library_backup import CLASSES as BACKUP_CLASSES
+from .neural import CLASSES as NEURAL_CLASSES
+from .autodance import CLASSES as AUTODANCE_CLASSES
+from .rig_compatibility import CLASSES as RIG_COMPAT_CLASSES
+from .director import CLASSES as DIRECTOR_CLASSES
+from .expressive import CLASSES as EXPRESSIVE_CLASSES
+from .contact_assist import CLASSES as CONTACT_ASSIST_CLASSES
+from .webcam import CLASSES as WEBCAM_CLASSES
+from .webcam_live import CLASSES as LIVE_CLASSES, stop_camera
+from .formation import CLASSES as FORMATION_CLASSES
+from .remix import CLASSES as REMIX_CLASSES
+from .group_avoidance import CLASSES as AVOIDANCE_CLASSES
+from .rhythm_review import CLASSES as RHYTHM_CLASSES
+from .neural_performance import CLASSES as NEURAL_PERFORMANCE_CLASSES
+from .mesh_contact import CLASSES as MESH_REVIEW_CLASSES
+from .interaction import CLASSES as INTERACTION_CLASSES
+from .expressive_core import EMOTION_GESTURES
+
 class FIGDEN_Settings(PropertyGroup):
+    video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
+    library_category: StringProperty(name='Category',default='Dance')
+    library_bpm: FloatProperty(name='Source BPM (manual)',default=120,min=30,max=300)
+    library_search: StringProperty(name='Search motions',default='')
+    studio_style: EnumProperty(name='Lighting style',items=[(x,x.title(),'') for x in ('STUDIO','CONCERT','CINEMATIC')],default='STUDIO')
+    studio_width: FloatProperty(name='Platform width (character heights)',default=4,min=2,max=12)
+    studio_floor: bpy.props.FloatVectorProperty(name='Floor color',subtype='COLOR',size=3,min=0,max=1,default=(.08,.08,.1))
+    studio_background: bpy.props.FloatVectorProperty(name='Background color',subtype='COLOR',size=3,min=0,max=1,default=(.04,.06,.12))
+    studio_power: FloatProperty(name='Light power multiplier',default=1,min=.1,max=5)
+    studio_follow: BoolProperty(name='Follow character travel',default=True)
+    studio_motion: EnumProperty(name='Camera motion',items=[(x,x.title(),'') for x in ('STATIC','ORBIT','DOLLY','PAN','ZOOM')],default='STATIC')
+    studio_switch: BoolProperty(name='Automatic camera cuts',default=True)
+    studio_shot_seconds: FloatProperty(name='Shot duration seconds',default=4,min=.5,max=60)
+    studio_reactive: EnumProperty(name='Reactive lighting',items=[('OFF','Off',''),('BEAT','BPM pulse',''),('AUDIO','Audio amplitude','')],default='OFF')
+    studio_fog: BoolProperty(name='Volumetric fog',default=False)
+    studio_quality: EnumProperty(name='Render quality',items=[(x,x.title(),'') for x in ('DRAFT','STANDARD','CINEMATIC')],default='DRAFT')
+    studio_intel: BoolProperty(name='Lightweight Intel Mac preview',default=True)
+    retarget_source: PointerProperty(name='Source armature',type=bpy.types.Object)
+    retarget_translation: BoolProperty(name='Transfer root travel',default=True)
+    retarget_travel_scale: FloatProperty(name='Travel scale',default=1,min=0,max=4)
+    retarget_mapping: StringProperty(name='Target to source mapping JSON',default='{}')
+    rhubarb_path: StringProperty(name='Rhubarb executable',subtype='FILE_PATH')
+    favorites: StringProperty(name='Favorite preset IDs',default='')
+    favorites_only: BoolProperty(name='Favorites only',default=False)
+    perf_lips: BoolProperty(name='Lip sync',default=False)
+    perf_lip_weight: FloatProperty(name='Lip sync influence',default=0.8,min=0,max=1)
+    perf_expression: BoolProperty(name='Expression',default=True)
+    perf_expression_weight: FloatProperty(name='Expression influence',default=0.3,min=0,max=1)
+    perf_blink: BoolProperty(name='Blink',default=True)
+    perf_blink_weight: FloatProperty(name='Blink influence',default=1,min=0,max=1)
+    perf_gaze: BoolProperty(name='Gaze',default=True)
+    perf_gaze_weight: FloatProperty(name='Gaze influence',default=0.7,min=0,max=1)
+
+    face_backend: EnumProperty(name='Facial backend',items=[('AUTO','Automatic','Prefer mapped shapes'),('BONES','MPFB Bones','Experimental bone offsets'),('SHAPES','Shape Keys','Use mapped targets')],default='AUTO')
+    face_mesh: PointerProperty(name='Facial mesh',type=bpy.types.Object)
+    face_mapping: StringProperty(name='Shape key mapping JSON',default='{"A":"A","B":"B","C":"C","D":"D","E":"E","F":"F","G":"G","H":"H","Smile":"Smile","Frown":"Frown","Surprise":"Surprise","Anger":"Anger","Sadness":"Sadness","Blink":"Blink"}')
+    lip_jaw: FloatProperty(name='Jaw gain (signed)',default=1,min=-2,max=2)
+    lip_upper: FloatProperty(name='Upper lip gain',default=1,min=-2,max=2)
+    lip_lower: FloatProperty(name='Lower lip gain',default=1,min=-2,max=2)
+    lip_width: FloatProperty(name='Lip corner gain',default=1,min=-2,max=2)
+    lip_forward: FloatProperty(name='Lip protrusion gain',default=1,min=-2,max=2)
+    lip_tongue: FloatProperty(name='Tongue gain',default=1,min=-2,max=2)
+    lip_offset: FloatProperty(name='Lip timing offset (seconds)',default=0,min=-.5,max=.5)
+    lip_smoothing: FloatProperty(name='Transition seconds',default=.025,min=0.001,max=.1)
+    lip_preview: EnumProperty(name='Rhubarb shape',items=[(x,x,'Native Rhubarb mouth shape') for x in 'ABCDEFGHX'],default='A')
+    lip_profile: StringProperty(name='Calibration JSON',subtype='FILE_PATH')
+    lip_transcript: StringProperty(name='Dialogue text file',subtype='FILE_PATH')
+    phoneme_path: StringProperty(name='Timed phoneme JSON',subtype='FILE_PATH')
+    expression: EnumProperty(name='Expression',items=[(x,x,x) for x in EXPRESSIONS],default='Smile')
+    blink_interval: FloatProperty(name='Blink interval',default=4,min=.2,max=30)
+    gaze_yaw: FloatProperty(name='Gaze yaw degrees',default=15,min=-35,max=35)
+    gaze_pitch: FloatProperty(name='Gaze pitch degrees',default=0,min=-25,max=25)
+    foot_ground: FloatProperty(name='Ground Z',default=0)
+    foot_height: FloatProperty(name='Contact height tolerance',default=.12,min=.001,max=2)
+    foot_speed: FloatProperty(name='Contact speed (units/sec)',default=.25,min=.001,max=10)
+    foot_min_frames: bpy.props.IntProperty(name='Minimum contact frames',default=3,min=2,max=120)
+    ik_influence: FloatProperty(name='IK influence',default=0,min=0,max=1)
+    layer_weight: FloatProperty(name='Layer influence',default=1,min=0,max=1)
+    audio_path: StringProperty(name='Audio file (WAV or compressed via FFmpeg)',subtype='FILE_PATH')
+    travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
+    choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
+    transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
+    editor_clips: bpy.props.CollectionProperty(type=FIGDEN_Clip)
+    editor_index: bpy.props.IntProperty(default=0,min=0)
+    rig_mapping_json: StringProperty(name='Semantic mapping JSON',default='{}')
+    autodance_foot_lock: BoolProperty(name='Correct planted feet (experimental)',default=False)
+    autodance_auto_style: BoolProperty(name='Suggest style from tempo',default=False)
+    autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category'),('NEURAL','Neural model','Use selected compatible full-body saved phase model')],default='AUTO')
+    creative_source: EnumProperty(name='Animation source',items=[('DANCE','Dance','Procedural dance'),('CLIPS','Clips','Edited motion capture'),('EXISTING','Existing','Keep current animation')],default='DANCE')
+    editor_repeat: BoolProperty(name='Repeat arrangement to soundtrack end',default=True)
+    video_output: StringProperty(name='Video output',subtype='FILE_PATH',default='//FIGDEN-video.mp4')
+    video_layout: EnumProperty(name='Video layout',items=[('LANDSCAPE','Landscape 1080p',''),('PORTRAIT','Portrait 1080p','')],default='LANDSCAPE')
+    mocap_clips: StringProperty(name='Dance actions (semicolon separated)',default='')
+    mocap_blend_beats: FloatProperty(name='Crossfade beats',default=1,min=0,max=4)
+    motion_prompt: StringProperty(name='Motion prompt',default='Walk for 2 seconds, then wave right for 2 seconds, then celebrate for 2 seconds')
+    emotion_use_lyrics: BoolProperty(name='Use timed lyrics',default=False)
+    lyric_file: StringProperty(name='Timestamped lyrics (.lrc)',subtype='FILE_PATH')
+    performance_emotion: EnumProperty(name='Performance emotion',items=[(x,x.title(),'Lexical / procedural cue') for x in EMOTION_GESTURES],default='JOY')
+    expression_strength: FloatProperty(name='Expression strength',default=.7,min=0,max=1,subtype='FACTOR')
+    foot_assist_strength: FloatProperty(name='Foot assist strength',default=.8,min=0,max=1,subtype='FACTOR')
+    foot_assist_max: FloatProperty(name='Maximum root correction / height',default=.08,min=.01,max=.4)
+    foot_assist_tolerance: FloatProperty(name='Contact height / height',default=.05,min=.005,max=.2)
+    foot_assist_speed: FloatProperty(name='Contact speed / height per second',default=.6,min=.05,max=2)
+    webcam_index: bpy.props.IntProperty(name='Camera index',default=0,min=0,max=10)
+    webcam_seconds: bpy.props.IntProperty(name='Capture seconds',default=10,min=1,max=120)
+    neural_model_name: StringProperty(name='Style model name',default='My Dance Style',maxlen=128)
+    neural_model_id: StringProperty(name='Saved model ID',default='',maxlen=64)
+    formation_style: bpy.props.EnumProperty(name='Formation',items=[('LINE','Line',''),('V','V formation',''),('GRID','Grid',''),('CIRCLE','Circle','')],default='V')
+    formation_gap: FloatProperty(name='Spacing × height',default=1.15,min=.5,max=5)
+    formation_proximity: FloatProperty(name='Close pair threshold × height',default=.4,min=.1,max=2)
+    avoidance_max: FloatProperty(name='Maximum root offset × height',default=.6,min=.05,max=2)
+    remix_prompt: StringProperty(name='Learned phrase prompt',default='gentle auto 8 beats; energetic auto 16 beats',maxlen=4096)
+    remix_transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=2)
+    rhythm_auto_bpm: BoolProperty(name='Estimate soundtrack BPM',default=True)
+    rhythm_summary: StringProperty(default='')
+    formation_report: StringProperty(name='Spacing review',default='')
+    neural_cycle_beats: EnumProperty(name='Beats per model cycle',items=[(str(n),str(n),'') for n in (2,4,8,16)],default='4')
+    neural_performance_prompt: StringProperty(name='Neural phrase controls',default='',maxlen=4096)
+    interaction_hand_a: EnumProperty(name='Character wrist',items=[('L','Left',''),('R','Right','')],default='L')
+    interaction_hand_b: EnumProperty(name='Partner wrist',items=[('L','Left',''),('R','Right','')],default='R')
+    interaction_target: PointerProperty(name='Contact Empty (optional)',type=bpy.types.Object)
+    interaction_approach: FloatProperty(name='Approach / release seconds',default=.35,min=.05,max=3)
+    interaction_hold: FloatProperty(name='Hold seconds',default=.2,min=0,max=3)
+    interaction_tolerance: FloatProperty(name='Wrist tolerance × height',default=.025,min=.005,max=.1)
+    mesh_collision_step: bpy.props.IntProperty(name='Collision review frame step',default=6,min=1,max=120)
+    mesh_collision_summary: StringProperty(default='')
+    neural_blend: FloatProperty(name='Neural example blend',default=.5,min=0,max=1,subtype='FACTOR')
+    neural_seed: bpy.props.IntProperty(name='Neural seed',default=42,min=0,max=1000000)
+    director_prompt: StringProperty(name='Performance direction',default='Afrobeats, gentle verse and energetic chorus, cinematic camera')
+    director_quiet_gain: FloatProperty(name='Quiet section gain',default=.7,min=0,max=1.5)
+    director_high_gain: FloatProperty(name='High section gain',default=1.15,min=0,max=1.5)
+    director_music_cuts: BoolProperty(name='Music-section camera cuts',default=False)
+    director_camera_bias: EnumProperty(name='Shot preference',items=[('AUTO','Automatic',''),('WIDE','Wide shots',''),('CLOSE','Close shots','')],default='AUTO')
+    director_group_mode: EnumProperty(name='Group choreography',items=[('UNISON','Synchronized','Same beat and variation seed'),('VARIED','Complementary','Same beat, distinct phrase variations')],default='UNISON')
+    director_build_studio: BoolProperty(name='Build stage after dance',default=False)
+    director_add_markers: BoolProperty(name='Create music section markers',default=True)
+    director_analysis_summary: StringProperty(default='')
+    director_quality_summary: StringProperty(default='')
+    dance_variety: FloatProperty(name='Phrase variation',default=.55,min=0,max=1,subtype='FACTOR')
+    dance_seed: bpy.props.IntProperty(name='Choreography seed',default=42,min=0,max=1000000)
+    dance_style_secondary: EnumProperty(name='Blend with style',items=[('NONE','None','')]+[(k,k.replace('_',' ').title(),'Procedural style') for k in STYLES],default='NONE')
+    dance_style_mix: FloatProperty(name='Secondary style blend',default=.5,min=0,max=1,subtype='FACTOR')
+    dance_style: EnumProperty(name='Dance style',items=[(k,k.replace('_',' ').title(),'Procedural style') for k in STYLES],default='AFROBEATS')
+    dance_music: BoolProperty(name='Use full soundtrack',default=True)
+    dance_volume: FloatProperty(name='Music volume',default=1,min=0,max=1)
+    dance_hip: FloatProperty(name='Hip movement',default=.8,min=0,max=1)
+    dance_arms: FloatProperty(name='Arm movement',default=.75,min=0,max=1)
+    dance_feet: FloatProperty(name='Footwork',default=.9,min=0,max=1)
+    dance_bounce: FloatProperty(name='Bounce',default=.65,min=0,max=1)
+    beat_phase: FloatProperty(name='Beat phase (seconds)',default=0,min=0,max=2)
+    beats_per_clip: EnumProperty(name='Beats per clip',items=[(str(n),str(n),'') for n in (1,2,4,8,16)],default='4')
+    beat_analyze_audio: BoolProperty(name='Estimate tempo and phase from audio',default=False)
+    beat_auto_dance: BoolProperty(name='Seeded automatic dance',default=False)
+    beat_seed: bpy.props.IntProperty(name='Random seed',default=42)
+    beat_clip_count: bpy.props.IntProperty(name='Clip count',default=16,min=1,max=1000)
+    bpm: FloatProperty(name='BPM',default=120,min=30,max=300)
+    motion_search: StringProperty(name='Search presets',default='')
     character: PointerProperty(name='Character',type=bpy.types.Object)
+    source_mesh: PointerProperty(name='Binding Mesh',type=bpy.types.Object)
+    preset: EnumProperty(name='Motion',items=MOTION_ITEMS,default='HEAD_TURN')
+    duration: FloatProperty(name='Duration (seconds)',default=1.5,min=0.25,max=60)
+    intensity: FloatProperty(name='Intensity',default=0.7,min=0,max=1,subtype='FACTOR')
+    loop: BoolProperty(name='Loop',default=True)
+    axis: EnumProperty(name='Local axis',items=[(a,a,a) for a in ('X','Y','Z')],default='Y')
     motion: StringProperty(name='Action',default='')
     rig_result: StringProperty(default='No character detected')
 
 class FIGDEN_OT_detect(Operator):
     bl_idname='figden.detect_character'
-    bl_label='Detect MPFB Character'
+    bl_label='Detect Humanoid Character'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         s=context.scene.figden_settings
@@ -29,6 +226,8 @@ class FIGDEN_OT_detect(Operator):
         if not obj:
             self.report({'WARNING'},'Select a character mesh or rig')
             return {'CANCELLED'}
+        if obj.type=='MESH':
+            s.source_mesh=obj
         s.character=rig or obj
         s.rig_result=('Rig: '+rig.name) if rig else ('Mesh: '+obj.name+' (unrigged)')
         self.report({'INFO'},s.rig_result)
@@ -53,6 +252,7 @@ class FIGDEN_OT_rig(Operator):
         except Exception as exc:
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
+        s.source_mesh=obj
         s.character=rig
         s.rig_result='Generated rig; weights NOT assigned'
         return {'FINISHED'}
@@ -68,6 +268,9 @@ class FIGDEN_OT_bind(Operator):
             return {'CANCELLED'}
         meshes=([obj] if obj and obj.type=='MESH' else
                 [x for x in rig.children_recursive if x.type=='MESH'])
+        source=context.scene.figden_settings.source_mesh
+        if source and source.type=='MESH':
+            meshes=[source]
         if not meshes:
             self.report({'ERROR'},'No mesh parented to rig; select mesh and rig')
             return {'CANCELLED'}
@@ -131,6 +334,98 @@ class FIGDEN_OT_refresh(Operator):
         self.report({'INFO'},f'{len(names)} Action(s) loaded')
         return {'FINISHED'}
 
+class FIGDEN_OT_validate(Operator):
+    bl_idname='figden.validate_rig'
+    bl_label='Validate Rig'
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'WARNING'},'No armature found')
+            return {'CANCELLED'}
+        mesh=s.source_mesh
+        deform={b.name for b in rig.data.bones if b.use_deform}
+        if mesh and mesh.type=='MESH':
+            bound=any(m.type=='ARMATURE' and m.object==rig for m in mesh.modifiers)
+            indices={g.index for g in mesh.vertex_groups if g.name in deform}
+            weighted=sum(any(g.group in indices and g.weight>0 for g in v.groups) for v in mesh.data.vertices)
+            s.rig_result=f'{len(deform)} deform bones; modifier={bound}; weighted {weighted}/{len(mesh.data.vertices)}'
+        else:
+            s.rig_result=f'{len(deform)} deform bones; select binding mesh to check weights'
+        self.report({'INFO'},s.rig_result)
+        return {'FINISHED'}
+
+class FIGDEN_OT_generate(Operator):
+    bl_idname='figden.generate_head_turn'
+    bl_label='Generate Head Turn'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'ERROR'},'Select a character rig')
+            return {'CANCELLED'}
+        try:
+            action=head_turn(context.scene,rig,s.duration,s.intensity,s.loop,s.axis)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        s.motion=action.name
+        self.report({'INFO'},'Created '+action.name)
+        return {'FINISHED'}
+
+class FIGDEN_OT_generate_motion(Operator):
+    bl_idname='figden.generate_motion'
+    bl_label='Generate Motion'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'ERROR'},'Select a character rig')
+            return {'CANCELLED'}
+        try:
+            action=generate_motion(context.scene,rig,s.preset,s.duration,s.intensity,s.loop,s.axis)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        s.motion=action.name
+        self.report({'INFO'},'Created '+action.name)
+        return {'FINISHED'}
+
+class FIGDEN_OT_sequence(Operator):
+    bl_idname='figden.generate_all_motions'
+    bl_label='Generate All Motions'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig:
+            self.report({'ERROR'},'Select a character rig')
+            return {'CANCELLED'}
+        try:
+            action=all_motions(context.scene,rig,s.duration,s.intensity)
+        except Exception as exc:
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+        s.motion=action.name
+        skipped=action.get('figden_skipped_presets','')
+        suffix='; skipped %d incompatible presets' % len(skipped.split(', ')) if skipped else ''
+        self.report({'WARNING'} if skipped else {'INFO'},'Created '+action.name+suffix)
+        return {'FINISHED'}
+
+class FIGDEN_OT_preview(Operator):
+    bl_idname='figden.fast_preview'
+    bl_label='Fast Viewport Preview'
+    def execute(self,context):
+        context.scene.sync_mode='FRAME_DROP'
+        for screen in bpy.data.screens:
+            for area in screen.areas:
+                if area.type=='VIEW_3D':
+                    area.spaces.active.shading.type='SOLID'
+        self.report({'INFO'},'Solid shading and frame dropping enabled')
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -140,17 +435,31 @@ class FIGDEN_PT_main(Panel):
     def draw(self,context):
         col=self.layout.column(align=True)
         s=context.scene.figden_settings
+        col.label(text='Made by Michael Baltazar Chambi')
         col.prop(s,'character')
+        col.prop(s,'source_mesh')
         col.operator('figden.detect_character',icon='VIEWZOOM')
         col.label(text=s.rig_result[:64])
         col.separator()
         col.label(text='Rigging')
         col.operator('figden.create_rig',icon='ARMATURE_DATA')
         col.operator('figden.bind_mesh',icon='MOD_VERTEX_WEIGHT')
+        col.operator('figden.validate_rig')
         col.separator()
         col.label(text='Bone controls')
         col.operator('figden.pose_mode',icon='POSE_HLT')
         col.operator('figden.key_pose',icon='KEY_HLT')
+        col.separator()
+        col.label(text=f'Procedural Motion Library ({len(MOTION_ITEMS)})')
+        col.prop(s,'preset')
+        col.prop(s,'duration')
+        col.prop(s,'intensity')
+        col.prop(s,'loop')
+        if s.preset=='HEAD_TURN':
+            col.prop(s,'axis')
+        col.operator('figden.generate_motion')
+        col.operator('figden.generate_all_motions')
+        col.operator('figden.fast_preview')
         col.separator()
         col.label(text='Animation Actions')
         col.prop_search(s,'motion',bpy.data,'actions',text='Action')
@@ -158,17 +467,24 @@ class FIGDEN_PT_main(Panel):
         col.operator('figden.refresh_actions',icon='FILE_REFRESH')
         col.label(text=f'{len(bpy.data.actions)} actions loaded')
 
-CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
+CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_PT_main)
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + REMIX_CLASSES + AVOIDANCE_CLASSES + RHYTHM_CLASSES + NEURAL_PERFORMANCE_CLASSES + MESH_REVIEW_CLASSES + INTERACTION_CLASSES
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
+    bpy.app.handlers.load_pre.append(stop_camera)
+    bpy.app.handlers.save_pre.append(stop_camera)
 
 def unregister():
+    stop_camera()
+    for handlers in (bpy.app.handlers.load_pre,bpy.app.handlers.save_pre):
+        if stop_camera in handlers: handlers.remove(stop_camera)
     if hasattr(bpy.types.Scene,'figden_settings'):
         del bpy.types.Scene.figden_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
+
+
