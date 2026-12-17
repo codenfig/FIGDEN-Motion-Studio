@@ -50,6 +50,7 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     repeat_walk: bpy.props.BoolProperty(name='Synchronize walk cycle',default=True)
     terrain: bpy.props.BoolProperty(name='Follow terrain',default=True)
     obstacle: bpy.props.BoolProperty(name='Stop before obstacle',default=True)
+    auto_lock: bpy.props.BoolProperty(name='Apply calibrated foot locks after bake',default=False)
     clearance: bpy.props.FloatProperty(name='Obstacle clearance (m)',default=.35,min=.05,max=2)
     def invoke(self,context,event):
         return context.window_manager.invoke_props_dialog(self)
@@ -159,6 +160,17 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                     k.interpolation = 'LINEAR'
             scene.frame_end = max(scene.frame_end,start+count)
             scene.frame_set(scene.frame_current)
+            if self.auto_lock:
+                old_end = scene.frame_end
+                try:
+                    scene.frame_end = start+count
+                    result = bpy.ops.figden.dynamic_foot_lock()
+                    if 'FINISHED' not in result:
+                        self.report({'WARNING'},'Travel baked but calibrated foot locking failed')
+                except Exception as exc:
+                    self.report({'WARNING'},'Travel baked; foot locking failed: '+str(exc))
+                finally:
+                    scene.frame_end = old_end
             self.report({'INFO'},'Path travel baked; inspect stride and obstacle clearance')
             return {'FINISHED'}
         except Exception as exc:
@@ -172,6 +184,24 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                 bpy.data.objects.remove(carrier,do_unlink=True)
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
+
+class FIGDEN_OT_tag_navigation_mesh(bpy.types.Operator):
+    bl_idname = 'figden.tag_navigation_mesh'
+    bl_label = 'Set Navigation Mesh Role'
+    bl_options = {'REGISTER','UNDO'}
+    role: bpy.props.EnumProperty(items=[('GROUND','Ground','Terrain surface'),('OBSTACLE','Obstacle','Blocking mesh'),('CLEAR','Clear','Remove navigation roles')])
+    def execute(self,context):
+        meshes = [o for o in context.selected_objects if o.type=='MESH']
+        if not meshes:
+            self.report({'ERROR'},'Select at least one mesh')
+            return {'CANCELLED'}
+        for obj in meshes:
+            for key in ('figden_nav_ground','figden_nav_obstacle'):
+                if key in obj:
+                    del obj[key]
+            if self.role != 'CLEAR':
+                obj['figden_nav_'+self.role.lower()] = True
+        return {'FINISHED'}
 
 class FIGDEN_PT_navigation(bpy.types.Panel):
     bl_label = 'Motion Path & Navigation'
@@ -189,7 +219,9 @@ class FIGDEN_PT_navigation(bpy.types.Panel):
         col.label(text='Assign an in-place walk first')
         col.operator('figden.bake_walk_path')
         col.operator('figden.dynamic_foot_lock',text='Apply Calibrated Foot Locks')
-        col.label(text='Tag ground/obstacle meshes in Custom Properties')
-        col.label(text='figden_nav_ground / figden_nav_obstacle')
+        col.label(text='Selected mesh roles')
+        col.operator('figden.tag_navigation_mesh',text='Mark Ground').role='GROUND'
+        col.operator('figden.tag_navigation_mesh',text='Mark Obstacle').role='OBSTACLE'
+        col.operator('figden.tag_navigation_mesh',text='Clear Navigation Role').role='CLEAR'
 
-CLASSES = (FIGDEN_OT_create_walk_path,FIGDEN_OT_bake_walk_path,FIGDEN_PT_navigation)
+CLASSES = (FIGDEN_OT_create_walk_path,FIGDEN_OT_bake_walk_path,FIGDEN_OT_tag_navigation_mesh,FIGDEN_PT_navigation)
