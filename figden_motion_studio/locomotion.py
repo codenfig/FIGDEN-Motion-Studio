@@ -1,5 +1,6 @@
 """Non-destructive, experimental ankle contact correction."""
 import bpy
+import math
 from .advanced import rig_for
 from .facial import curves_action
 from .universal_rig import resolve, ik_tip
@@ -110,6 +111,7 @@ class FIGDEN_OT_dynamic_lock(bpy.types.Operator):
                 con.name=TAG
                 con.target=target
                 con.pole_target=base.pole_target
+                con.pole_subtarget=base.pole_subtarget
                 con.pole_angle=base.pole_angle
                 con.chain_count=base.chain_count
                 con.use_stretch=False
@@ -149,6 +151,96 @@ class FIGDEN_OT_remove_dynamic_lock(bpy.types.Operator):
             self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
+def bake_calibrated(context,rig):
+    """Evaluate independent ankle IK locks, then write local rotations to a copied Action."""
+    from .expressive import active_clip,replace_vector,assign_copy
+    from .universal_rig import require_fk
+    from bpy_extras.anim_utils import action_get_channelbag_for_slot
+    scene=context.scene
+    ad,source,slot,lo,hi=active_clip(rig)
+    if lo!=int(lo) or hi!=int(hi) or not 2<=hi-lo<=6000:
+        raise ValueError('Bake requires an integer-frame Action of 3–6001 frames')
+    if rig.constraints or ad.drivers: raise ValueError('Use a rig without object constraints or drivers')
+    if any(c.name==TAG for b in rig.pose.bones for c in b.constraints): raise ValueError('Remove existing dynamic locks first')
+    require_fk(rig)
+    mapping=resolve(rig); chain={}
+    for side in ('L','R'):
+        tip=ik_tip(rig,'lowerleg01.'+side,mapping)
+        base=tip.constraints.get('FIGDEN IK') if tip else None
+        if not base or base.type!='IK' or not base.pole_target or base.influence!=0 or not 2<=base.chain_count<=4:
+            raise ValueError('Calibrate a disabled leg IK with pole and explicit 2–4 bone chain for each foot')
+        bone=tip
+        for _ in range(base.chain_count):
+            if not bone or bone.name==mapping.get('root') or bone.name in chain or bone.rotation_mode=='AXIS_ANGLE' or any(bone.lock_rotation):
+                raise ValueError('IK chains must be independent unlocked Euler/quaternion leg bones excluding the root')
+            chain[bone.name]=bone
+            bone=bone.parent
+    old=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe)
+    frames=list(range(int(lo),int(hi)+1))
+    output=None
+    locks_started=False
+    try:
+        scene.frame_end=max(scene.frame_end,int(hi))
+        scene.frame_start=int(lo); scene.frame_end=int(hi)
+        if 'FINISHED' not in bpy.ops.figden.dynamic_foot_lock():
+            raise ValueError('Unable to create calibrated contacts')
+        locks_started=True
+        values={name:[] for name in chain}
+        previous={}
+        for f in frames:
+            scene.frame_set(f)
+            e=rig.evaluated_get(context.evaluated_depsgraph_get())
+            for name,bone in chain.items():
+                pb=e.pose.bones[name]; parent=pb.parent
+                if parent:
+                    local=bone.bone.convert_local_to_pose(pb.matrix,bone.bone.matrix_local,parent_matrix=parent.matrix,
+                        parent_matrix_local=parent.bone.matrix_local,invert=True)
+                else:
+                    local=bone.bone.convert_local_to_pose(pb.matrix,bone.bone.matrix_local,invert=True)
+                loc,q,scale=local.decompose()
+                if (loc-pb.location).length>0.001 or (scale-pb.scale).length>0.001:
+                    raise ValueError('IK changed local translation or scale; rotation-only bake not safe for this rig')
+                if not all(math.isfinite(v) for v in q): raise ValueError('Invalid evaluated IK pose')
+                if bone.rotation_mode=='QUATERNION':
+                    value=q
+                    if name in previous and q.dot(previous[name])<0: value=-q
+                else:
+                    value=q.to_euler(bone.rotation_mode,previous[name]) if name in previous else q.to_euler(bone.rotation_mode)
+                previous[name]=value.copy(); values[name].append(tuple(value))
+        output=source.copy()
+        output.name=source.name+' / Calibrated Foot Bake'
+        bag=action_get_channelbag_for_slot(output,output.slots[0])
+        for name,bone in chain.items():
+            prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
+            replace_vector(bag,bone.path_from_id(prop),frames,values[name])
+        output['figden_calibrated_foot_bake']=True
+    except Exception:
+        if output: bpy.data.actions.remove(output)
+        raise
+    finally:
+        if locks_started: remove(rig)
+        scene.frame_start=min(old[0],scene.frame_start)
+        scene.frame_end=max(old[1],scene.frame_end)
+        scene.frame_start=old[0]; scene.frame_end=old[1]
+        scene.frame_set(old[2],subframe=old[3])
+    try:
+        assign_copy(context,rig,ad,source,output)
+        return output
+    except Exception:
+        bpy.data.actions.remove(output); raise
+
+class FIGDEN_OT_bake_calibrated_feet(bpy.types.Operator):
+    bl_idname='figden.bake_calibrated_feet'
+    bl_label='Bake Calibrated Per-Foot Correction'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        try:
+            bake_calibrated(context,rig_for(context))
+            self.report({'INFO'},'Baked independent ankle correction to copied Action; inspect knees and foot roll')
+            return {'FINISHED'}
+        except Exception as exc:
+            self.report({'ERROR'},str(exc)); return {'CANCELLED'}
+
 class FIGDEN_PT_locomotion(bpy.types.Panel):
     bl_label='Dynamic Locomotion'
     bl_idname='FIGDEN_PT_locomotion'
@@ -161,6 +253,8 @@ class FIGDEN_PT_locomotion(bpy.types.Panel):
             self.layout.prop(s,prop)
         self.layout.operator('figden.dynamic_foot_lock')
         self.layout.operator('figden.remove_dynamic_foot_lock')
+        self.layout.operator('figden.bake_calibrated_feet')
 
-CLASSES=(FIGDEN_OT_dynamic_lock,FIGDEN_OT_remove_dynamic_lock,FIGDEN_PT_locomotion)
+CLASSES=(FIGDEN_OT_dynamic_lock,FIGDEN_OT_remove_dynamic_lock,FIGDEN_OT_bake_calibrated_feet,FIGDEN_PT_locomotion)
+
 

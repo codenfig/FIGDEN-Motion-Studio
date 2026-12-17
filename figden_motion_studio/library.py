@@ -54,6 +54,7 @@ class FIGDEN_OT_library_save(bpy.types.Operator):
 def entries():
     result=[]
     for path in sorted(directory().glob('*.json')):
+        if path.name.endswith('.model.json'): continue
         try:
             data=json.loads(path.read_text(encoding='utf-8'))
             if data['schema']==1 and data['asset']==path.stem+'.blend' and (path.parent/data['asset']).is_file():

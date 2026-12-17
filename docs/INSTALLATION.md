@@ -18,7 +18,7 @@ zip -r FIGDEN-Motion-Studio.zip figden_motion_studio -x '*/__pycache__/*' '*.pyc
 ```
 Intel Mac user add-on folder: `~/Library/Application Support/Blender/4.5/scripts/addons`.
 
-## RC7 package installation
-From repository root run `python3 -m unittest discover -s tests -v` and `python3 scripts/package.py`. Install `dist/FIGDEN-Motion-Studio-1.0.0-Expressive-RC7.zip` using Install from Disk. Verify SHA256 using the accompanying checksum. On macOS run `shasum -a 256 -c FIGDEN-Motion-Studio-1.0.0-Expressive-RC7.zip.sha256` from dist. Restart Blender and open FIGDEN. Keep the old ZIP and project backup for rollback. Do not install multiple copies. See [user manual](USER_GUIDE.md).
+## RC8 package installation
+From repository root run `python3 -m unittest discover -s tests -v` and `python3 scripts/package.py`. Install `dist/FIGDEN-Motion-Studio-1.0.0-Performance-RC8.zip` using Install from Disk. Verify SHA256 using the accompanying checksum. On macOS run `shasum -a 256 -c FIGDEN-Motion-Studio-1.0.0-Performance-RC8.zip.sha256` from dist. Restart Blender and open FIGDEN. Keep the old ZIP and project backup for rollback. Do not install multiple copies. See [user manual](USER_GUIDE.md).
 
 

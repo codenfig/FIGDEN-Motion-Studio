@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 from .advanced import rig_for
+from . import webcam_live
 from .universal_rig import resolve,require,require_fk,BODY_REQUIRED
 
 class FIGDEN_OT_webcam_capture(bpy.types.Operator):
@@ -19,6 +20,7 @@ class FIGDEN_OT_webcam_capture(bpy.types.Operator):
         return context.window_manager.invoke_confirm(self,event)
     def execute(self,context):
         try:
+            if webcam_live.camera_owner is not None: raise ValueError('Another FIGDEN camera operation is running')
             if not context.window or bpy.app.background: raise ValueError('Webcam capture requires interactive Blender')
             self._rig=rig_for(context)
             mapping=resolve(self._rig); require(mapping,BODY_REQUIRED)
@@ -39,12 +41,14 @@ class FIGDEN_OT_webcam_capture(bpy.types.Operator):
             self._timer=context.window_manager.event_timer_add(.25,window=context.window)
             context.window_manager.modal_handler_add(self)
             context.window_manager.progress_begin(0,self._seconds+3)
+            webcam_live.camera_owner=self
             self.report({'INFO'},'Camera capture starting after model initialization and 3-second warm-up; ESC cancels')
             return {'RUNNING_MODAL'}
         except Exception as exc:
             self.cleanup(context)
             self.report({'ERROR'},str(exc)); return {'CANCELLED'}
     def cleanup(self,context):
+        if webcam_live.camera_owner is self: webcam_live.camera_owner=None
         if self._process:
             if self._process.poll() is None: self._process.kill()
             self._process.wait()
@@ -103,6 +107,7 @@ class FIGDEN_PT_webcam(bpy.types.Panel):
         l.prop(s,'library_category')
         l.prop(s,'library_bpm')
         l.label(text='Capture pose only; no video recording')
+        l.operator('figden.live_pose_preview',icon='PLAY')
         l.operator('figden.webcam_capture',icon='CAMERA_DATA')
         l.label(text='3-second warm-up; ESC cancels')
 

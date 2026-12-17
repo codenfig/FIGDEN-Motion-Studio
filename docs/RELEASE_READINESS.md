@@ -1,4 +1,4 @@
-# FIGDEN 1.0.0-rc.7
+# FIGDEN 1.0.0-rc.8
 Made by Michael Baltazar Chambi
 
 Internal release candidate; not stable or approved for public distribution. Blender metadata uses numeric (1,0,0) with a separate RC label.
@@ -22,3 +22,5 @@ RC6 adds AutoDirector on top of Universal Rig Compatibility; test all three sour
 
 
 RC7 extends RC6 with [Expressive Motion Studio](EXPRESSIVE_MOTION.md); verify real-camera permissions/visibility and character-specific visual quality before a stable release.
+
+RC8 adds [Performance Tools](PERFORMANCE_RC8.md). The live camera hardware path and production-quality calibrated contact correction require manual verification on real characters. Saved neural models are small phase-conditioned interpolators rather than unrestricted generative text-to-motion models. Group spacing review is not dynamic collision avoidance.

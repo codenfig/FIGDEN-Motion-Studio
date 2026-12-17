@@ -79,4 +79,18 @@ class ExpressiveTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()),[path])
             self.assertTrue(camera.released)
             self.assertTrue(all(b['time']>a['time'] for a,b in zip(obj['frames'],obj['frames'][1:])))
+            # Live worker only emits JSON to a pipe and releases its camera.
+            import io
+            from contextlib import redirect_stdout
+            live=module('live_pose_worker')
+            camera.released=False
+            out=io.StringIO()
+            with patch.dict(sys.modules,{'cv2':cv2,'mediapipe':mp}),patch.object(live,'time',Clock()),redirect_stdout(out):
+                live.stream(0,1)
+            packets=[json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertEqual(packets[0],{'status':'ready'})
+            self.assertGreater(len(packets),2)
+            self.assertEqual(len(packets[1]['points']),33)
+            self.assertTrue(camera.released)
+            self.assertEqual(list(Path(tmp).iterdir()),[path])
 if __name__=='__main__': unittest.main()

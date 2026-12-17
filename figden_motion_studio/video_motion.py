@@ -12,11 +12,7 @@ from .mocap import clips_for
 from .universal_rig import resolve, require, require_fk, travel_bone
 
 # MediaPipe anatomical left/right, mapped to MPFB.
-MAP={'upperarm01.L':(11,13),'lowerarm01.L':(13,15),
-     'upperarm01.R':(12,14),'lowerarm01.R':(14,16),
-     'upperleg01.L':(23,25),'lowerleg01.L':(25,27),
-     'upperleg01.R':(24,26),'lowerleg01.R':(26,28),
-     'foot.L':(27,31),'foot.R':(28,32)}
+from .pose_solver import PoseSolver
 
 class FIGDEN_OT_video_learn(bpy.types.Operator):
     bl_idname='figden.video_learn'
@@ -37,28 +33,15 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
             frames=data['frames']
             if not 2<=len(frames)<=54000: raise ValueError('Invalid frame count')
             mapping=resolve(rig)
-            require(mapping,tuple(MAP)+('root','spine05','head'))
-            bones={n:rig.pose.bones[mapping[n]] for n in MAP}
-            torso=[n for n in ('root','spine05','spine03','spine01','head') if n in mapping]
-            bones.update({n:rig.pose.bones[mapping[n]] for n in torso})
-            require_fk(rig,bones.values())
+            solver=PoseSolver(rig)
+            bones=solver.bones
             root=travel_bone(rig,mapping)
             if root: require_fk(rig,[root])
-            # Process ancestors before descendants, including rigs with intervening bones.
-            def depth(n):
-                p=bones[n].parent
-                d=0
-                while p: d+=1; p=p.parent
-                return d
-            roles=sorted(bones,key=depth)
-            if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
-                raise ValueError('Use Euler or quaternion rotation modes')
             fps=context.scene.render.fps/context.scene.render.fps_base
             action=bpy.data.actions.new('FIGDEN Video Dance')
             slot=action.slots.new(id_type='OBJECT',name=rig.name)
             bag=action.layers.new('Video Motion').strips.new(type='KEYFRAME').channelbag(slot,ensure=True)
             tracks={}
-            previous={}
             eulers={}
             last=-1
             anchor0=None
@@ -69,10 +52,6 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                 last=t
                 pts=item['points']
                 if not pts or len(pts)!=33: continue
-                def point(i):
-                    x,y,z,v=pts[i]
-                    if v<.55 or not all(math.isfinite(a) for a in (x,y,z,v)): return None
-                    return Vector((x,z,-y))
                 anchor=item.get('anchor')
                 if root and not root.parent and not root.bone.use_connect and anchor and len(anchor)==3 and all(math.isfinite(v) for v in anchor) and anchor[2]>.01:
                     if anchor0 is None: anchor0=anchor
@@ -81,50 +60,8 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                     travel=travel.lerp(delta,.35)
                     local=root.bone.matrix_local.to_3x3().inverted() @ travel
                     for i,v in enumerate(local): tracks.setdefault((root.path_from_id('location'),i),[]).extend((1+t*fps,v))
-                desired={}
-                for n in roles:
-                    if n in torso:
-                        l,r,hl,hr=[point(i) for i in (11,12,23,24)]
-                        if any(v is None for v in (l,r,hl,hr)): continue
-                        p=(hl+hr)*.5
-                        q=(l+r)*.5
-                        if n=='head':
-                            ears=[point(i) for i in (7,8)]
-                            if any(v is None for v in ears): continue
-                            p=q
-                            q=(ears[0]+ears[1])*.5
-                    else:
-                        a,b=MAP[n]
-                        p,q=point(a),point(b)
-                    if p is None or q is None or (q-p).length<.00001: continue
+                for n,local in solver.solve(pts).items():
                     bone=bones[n]
-                    rest=bone.bone.matrix_local.to_quaternion()
-                    direction=rest @ Vector((0,1,0))
-                    world=direction.rotation_difference((q-p).normalized()) @ rest
-                    if n in torso:
-                        # Anatomical frame: right-to-left axis and torso up.
-                        side=(hl-hr) if n=='root' else (l-r)
-                        if n=='head': side=ears[0]-ears[1]
-                        up=(q-p).normalized()
-                        side=side-up*side.dot(up)
-                        if side.length>1e-5:
-                            side.normalize()
-                            forward=up.cross(side).normalized()
-                            basis=Matrix((side,forward,up)).transposed()
-                            # Rest convention: character left +X, forward -Y, up +Z.
-                            reference=Matrix(((1,0,0),(0,1,0),(0,0,1)))
-                            world=(basis @ reference.transposed()).to_quaternion() @ rest
-                    parent=bone.parent
-                    parent_pose=parent.bone.matrix_local.to_quaternion() if parent else None
-                    while parent:
-                        if parent.name in desired:
-                            parent_pose=desired[parent.name] @ parent.bone.matrix_local.to_quaternion().inverted() @ bone.parent.bone.matrix_local.to_quaternion()
-                            break
-                        parent=parent.parent
-                    local=rest.inverted() @ world if not bone.parent else rest.inverted() @ bone.parent.bone.matrix_local.to_quaternion() @ parent_pose.inverted() @ world
-                    if n in previous: local=previous[n].slerp(local,.45)
-                    previous[n]=local
-                    desired[bone.name]=(parent_pose @ bone.parent.bone.matrix_local.to_quaternion().inverted() @ rest @ local) if bone.parent else rest @ local
                     prop='rotation_quaternion' if bone.rotation_mode=='QUATERNION' else 'rotation_euler'
                     if prop=='rotation_quaternion':
                         value=local
@@ -133,7 +70,7 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
                         eulers[n]=value.copy()
                     for i,v in enumerate(value):
                         tracks.setdefault((bone.path_from_id(prop),i),[]).extend((1+t*fps,v))
-            if len(previous)!=len(bones) or not tracks or min(len(v) for v in tracks.values())<4: raise ValueError('Insufficient visible motion')
+            if len(solver.previous)!=len(bones) or not tracks or min(len(v) for v in tracks.values())<4: raise ValueError('Insufficient visible motion')
             for (path,index),coords in tracks.items():
                 curve=bag.fcurves.new(path,index=index)
                 curve.keyframe_points.add(len(coords)//2)
@@ -290,4 +227,5 @@ class FIGDEN_OT_video_batch(bpy.types.Operator):
             return self.finish(context,True)
 
 CLASSES=(FIGDEN_OT_video_learn,FIGDEN_OT_video_direct,FIGDEN_OT_video_batch)
+
 

@@ -51,10 +51,12 @@ See [Advanced animation](ADVANCED_ANIMATION.md) for presets, retargeting, clip e
 - Full timeline is restored after test rendering.
 - Final MP4 plays from beginning to end with correct orientation and audio.
 
-This manual describes implemented controls, not a guarantee of successful rendering on every platform. RC6 runtime acceptance and visual quality remain unverified.
+This manual describes implemented controls, not a guarantee of successful rendering on every platform. Real-character runtime acceptance and visual quality remain unverified.
 
 
 
 See [AutoDirector](AUTODIRECTOR.md) for the lightweight intelligent performance workflow.
 
 See [Expressive Motion Studio](EXPRESSIVE_MOTION.md) for timed motion composition, emotion cues, root-assist and webcam.
+
+See [RC8 Performance Tools](PERFORMANCE_RC8.md) for persistent neural models, live webcam preview, group formations and calibrated per-foot baking.

@@ -4,11 +4,13 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.7 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.8 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
 ## Features
+
+RC8 adds persistent phase-conditioned style models, temporary live webcam pose preview, group formations and proximity review, and calibrated per-foot baking. See [RC8 Performance Tools](docs/PERFORMANCE_RC8.md).
 
 RC7 adds explicit text-to-preset composition, timed English/Kiswahili lyric cues, additive body gestures on a copied Action, separate mapped facial expression actions, bounded root-based foot contact assist, quaternion neural blending, and experimental opt-in webcam-to-motion capture.
 

@@ -3,13 +3,13 @@ bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 7 — testing only',
+    'warning':'Release candidate 8 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.7'
+RELEASE_VERSION = '1.0.0-rc.8'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -58,6 +58,8 @@ from .director import CLASSES as DIRECTOR_CLASSES
 from .expressive import CLASSES as EXPRESSIVE_CLASSES
 from .contact_assist import CLASSES as CONTACT_ASSIST_CLASSES
 from .webcam import CLASSES as WEBCAM_CLASSES
+from .webcam_live import CLASSES as LIVE_CLASSES, stop_camera
+from .formation import CLASSES as FORMATION_CLASSES
 from .expressive_core import EMOTION_GESTURES
 
 class FIGDEN_Settings(PropertyGroup):
@@ -146,6 +148,12 @@ class FIGDEN_Settings(PropertyGroup):
     foot_assist_speed: FloatProperty(name='Contact speed / height per second',default=.6,min=.05,max=2)
     webcam_index: bpy.props.IntProperty(name='Camera index',default=0,min=0,max=10)
     webcam_seconds: bpy.props.IntProperty(name='Capture seconds',default=10,min=1,max=120)
+    neural_model_name: StringProperty(name='Style model name',default='My Dance Style',maxlen=128)
+    neural_model_id: StringProperty(name='Saved model ID',default='',maxlen=64)
+    formation_style: bpy.props.EnumProperty(name='Formation',items=[('LINE','Line',''),('V','V formation',''),('GRID','Grid',''),('CIRCLE','Circle','')],default='V')
+    formation_gap: FloatProperty(name='Spacing × height',default=1.15,min=.5,max=5)
+    formation_proximity: FloatProperty(name='Close pair threshold × height',default=.4,min=.1,max=2)
+    formation_report: StringProperty(name='Spacing review',default='')
     neural_blend: FloatProperty(name='Neural example blend',default=.5,min=0,max=1,subtype='FACTOR')
     neural_seed: bpy.props.IntProperty(name='Neural seed',default=42,min=0,max=1000000)
     director_prompt: StringProperty(name='Performance direction',default='Afrobeats, gentle verse and energetic chorus, cinematic camera')
@@ -440,14 +448,19 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
+    bpy.app.handlers.load_pre.append(stop_camera)
+    bpy.app.handlers.save_pre.append(stop_camera)
 
 def unregister():
+    stop_camera()
+    for handlers in (bpy.app.handlers.load_pre,bpy.app.handlers.save_pre):
+        if stop_camera in handlers: handlers.remove(stop_camera)
     if hasattr(bpy.types.Scene,'figden_settings'):
         del bpy.types.Scene.figden_settings
     for cls in reversed(CLASSES):
