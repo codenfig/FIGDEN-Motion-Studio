@@ -2,6 +2,7 @@
 
 Made by Michael Baltazar Chambi
 
+- 1.0.0-rc.10: full-song beat-conditioned saved-model AutoDance, evaluated mesh surface and possible containment review, calibrated two-character wrist-contact baking.
 - 1.0.0-rc.9: prompt-directed learned dance remix with root continuity, bounded animated group spacing correction, and soundtrack-aligned rhythm diagnostics.
 - 1.0.0-rc.8: local style-model persistence and archive support, live pose preview, group formations and spacing diagnostics, and a non-destructive calibrated per-foot bake.
 - 1.0.0-rc.7: expressive motion prompts, timestamped lyric cues, additive gesture copies, optional facial actions, root-based contact stabilization, experimental pose-only webcam capture, and quaternion neural blending.

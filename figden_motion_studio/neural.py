@@ -270,6 +270,14 @@ class FIGDEN_PT_style_models(bpy.types.Panel):
         l.prop(s,'neural_model_id')
         l.operator('figden.generate_style_model')
         l.operator('figden.choose_style_model',icon='FILE_FOLDER')
+        l.separator()
+        l.prop(s,'neural_cycle_beats'); l.prop(s,'neural_performance_prompt')
+        l.prop(s,'dance_variety'); l.prop(s,'dance_seed'); l.prop(s,'intensity')
+        l.prop(s,'dance_music')
+        if s.dance_music:
+            l.prop(s,'audio_path'); l.prop(s,'beat_analyze_audio')
+        l.prop(s,'bpm')
+        l.operator('figden.neural_performance',icon='PLAY')
 
 class FIGDEN_OT_choose_style_model(bpy.types.Operator):
     bl_idname='figden.choose_style_model'

@@ -4,11 +4,13 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.9 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.10 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
 ## Features
+
+RC10 adds full-song saved neural-model AutoDance, evaluated world-space mesh intersection review and calibrated partner wrist-contact baking. See [RC10 Interaction & Neural Performance](docs/INTERACTION_RC10.md).
 
 RC9 adds prompt-directed learned-motion remix, bounded animated group spacing correction, and soundtrack-aligned body/hip rhythm review. See [RC9 Choreography Tools](docs/CHOREOGRAPHY_RC9.md).
 

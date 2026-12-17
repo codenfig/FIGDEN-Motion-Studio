@@ -3,13 +3,13 @@ bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 9 — testing only',
+    'warning':'Release candidate 10 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.9'
+RELEASE_VERSION = '1.0.0-rc.10'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -63,6 +63,9 @@ from .formation import CLASSES as FORMATION_CLASSES
 from .remix import CLASSES as REMIX_CLASSES
 from .group_avoidance import CLASSES as AVOIDANCE_CLASSES
 from .rhythm_review import CLASSES as RHYTHM_CLASSES
+from .neural_performance import CLASSES as NEURAL_PERFORMANCE_CLASSES
+from .mesh_contact import CLASSES as MESH_REVIEW_CLASSES
+from .interaction import CLASSES as INTERACTION_CLASSES
 from .expressive_core import EMOTION_GESTURES
 
 class FIGDEN_Settings(PropertyGroup):
@@ -133,7 +136,7 @@ class FIGDEN_Settings(PropertyGroup):
     rig_mapping_json: StringProperty(name='Semantic mapping JSON',default='{}')
     autodance_foot_lock: BoolProperty(name='Correct planted feet (experimental)',default=False)
     autodance_auto_style: BoolProperty(name='Suggest style from tempo',default=False)
-    autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category')],default='AUTO')
+    autodance_source: EnumProperty(name='Dance source',items=[('AUTO','Automatic','Use matching learned motions when available'),('PROCEDURAL','Procedural','Generate rhythmic movement'),('LEARNED','Learned','Use selected library category'),('NEURAL','Neural model','Use selected compatible full-body saved phase model')],default='AUTO')
     creative_source: EnumProperty(name='Animation source',items=[('DANCE','Dance','Procedural dance'),('CLIPS','Clips','Edited motion capture'),('EXISTING','Existing','Keep current animation')],default='DANCE')
     editor_repeat: BoolProperty(name='Repeat arrangement to soundtrack end',default=True)
     video_output: StringProperty(name='Video output',subtype='FILE_PATH',default='//FIGDEN-video.mp4')
@@ -162,6 +165,16 @@ class FIGDEN_Settings(PropertyGroup):
     rhythm_auto_bpm: BoolProperty(name='Estimate soundtrack BPM',default=True)
     rhythm_summary: StringProperty(default='')
     formation_report: StringProperty(name='Spacing review',default='')
+    neural_cycle_beats: EnumProperty(name='Beats per model cycle',items=[(str(n),str(n),'') for n in (2,4,8,16)],default='4')
+    neural_performance_prompt: StringProperty(name='Neural phrase controls',default='',maxlen=4096)
+    interaction_hand_a: EnumProperty(name='Character wrist',items=[('L','Left',''),('R','Right','')],default='L')
+    interaction_hand_b: EnumProperty(name='Partner wrist',items=[('L','Left',''),('R','Right','')],default='R')
+    interaction_target: PointerProperty(name='Contact Empty (optional)',type=bpy.types.Object)
+    interaction_approach: FloatProperty(name='Approach / release seconds',default=.35,min=.05,max=3)
+    interaction_hold: FloatProperty(name='Hold seconds',default=.2,min=0,max=3)
+    interaction_tolerance: FloatProperty(name='Wrist tolerance × height',default=.025,min=.005,max=.1)
+    mesh_collision_step: bpy.props.IntProperty(name='Collision review frame step',default=6,min=1,max=120)
+    mesh_collision_summary: StringProperty(default='')
     neural_blend: FloatProperty(name='Neural example blend',default=.5,min=0,max=1,subtype='FACTOR')
     neural_seed: bpy.props.IntProperty(name='Neural seed',default=42,min=0,max=1000000)
     director_prompt: StringProperty(name='Performance direction',default='Afrobeats, gentle verse and energetic chorus, cinematic camera')
@@ -456,7 +469,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + REMIX_CLASSES + AVOIDANCE_CLASSES + RHYTHM_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + REMIX_CLASSES + AVOIDANCE_CLASSES + RHYTHM_CLASSES + NEURAL_PERFORMANCE_CLASSES + MESH_REVIEW_CLASSES + INTERACTION_CLASSES
 
 def register():
     for cls in CLASSES:

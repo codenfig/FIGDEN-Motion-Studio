@@ -62,3 +62,5 @@ See [Expressive Motion Studio](EXPRESSIVE_MOTION.md) for timed motion compositio
 See [RC8 Performance Tools](PERFORMANCE_RC8.md) for persistent neural models, live webcam preview, group formations and calibrated per-foot baking.
 
 See [RC9 Choreography Tools](CHOREOGRAPHY_RC9.md) for learned remix, group spacing correction and soundtrack-aware rhythm review.
+
+See [RC10 Interaction & Neural Performance](INTERACTION_RC10.md) for full-song neural AutoDance, evaluated mesh review and partner wrist contact.
