@@ -16,7 +16,7 @@ Assets are stored under ~/Documents/FIGDEN/MotionLibrary/assets as paired UUID .
 Choose a category and WAV or MP3 soundtrack, then Match Learned Dance to Song. Review generated NLA clips, speed and transitions. For foot correction first calibrate leg IK poles and set existing IK influence to zero; use Correct Learned Dance Foot Contact. Review sliding and contact thresholds. Root travel from video is approximate screen-plane displacement, not metric 3D motion.
 
 ## Experimental neural synthesis
-Add 2–20 compatible Euler Actions with identical rotation channels to the Clip Editor. Set duration and choose Experimental Neural Dance Synthesis in FIGDEN. A small NumPy phase-conditioned neural network fits sampled rotations and interpolates example indices. It creates a separate Action for review; save manually if suitable. Model weights are not retained. This is not a music-conditioned generative model, does not reconstruct root translation or foot contacts, and has no demonstrated genre generalization.
+Add 2–20 compatible Euler or quaternion Actions with identical complete rotation channels to the Clip Editor. Set duration and choose Experimental Neural Dance Synthesis in FIGDEN. A small NumPy phase-conditioned neural network fits sampled rotations and interpolates example indices using the Neural example blend setting (0–1). It creates a separate Action for review; save manually if suitable. Quaternion samples are aligned and normalized. Model weights are not retained. This is not a music-conditioned generative model, does not reconstruct root translation or foot contacts, and has no demonstrated genre generalization.
 
 ## Acceptance checklist
 - Register all operators and run existing 250-preset smoke tests.
@@ -34,3 +34,6 @@ Automated smoke tests do not establish visual quality or Intel macOS compatibili
 
 
 For cross-rig learning and portable motion descriptors, see [Universal Rig Compatibility](UNIVERSAL_RIG.md).
+
+
+RC7 can also capture pose through the local webcam worker: see [Expressive Motion Studio](EXPRESSIVE_MOTION.md). No camera footage file is written.

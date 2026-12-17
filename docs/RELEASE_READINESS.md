@@ -1,4 +1,4 @@
-# FIGDEN 1.0.0-rc.6
+# FIGDEN 1.0.0-rc.7
 Made by Michael Baltazar Chambi
 
 Internal release candidate; not stable or approved for public distribution. Blender metadata uses numeric (1,0,0) with a separate RC label.
@@ -20,3 +20,5 @@ No public release or tag is created by this workflow. Artifacts are internal tes
 RC6 adds AutoDirector on top of Universal Rig Compatibility; test all three sources and actual MP4 rendering before sign-off.
 
 
+
+RC7 extends RC6 with [Expressive Motion Studio](EXPRESSIVE_MOTION.md); verify real-camera permissions/visibility and character-specific visual quality before a stable release.

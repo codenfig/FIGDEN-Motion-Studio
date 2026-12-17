@@ -4,11 +4,13 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.6 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.7 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
 ## Features
+
+RC7 adds explicit text-to-preset composition, timed English/Kiswahili lyric cues, additive body gestures on a copied Action, separate mapped facial expression actions, bounded root-based foot contact assist, quaternion neural blending, and experimental opt-in webcam-to-motion capture.
 
 RC6 adds the local AutoDirector: energy-based music regions, keyword-controlled direction, seeded phrase variation, procedural style fusion, synchronized group choreography, section-aware camera cuts and sampled motion review. No cloud model or GPU is required.
 
@@ -20,6 +22,7 @@ RC6 adds the local AutoDirector: energy-based music regions, keyword-controlled 
 
 | Guide | Contents |
 |---|---|
+| [Expressive Motion Studio](docs/EXPRESSIVE_MOTION.md) | Motion prompts, timed emotions, webcam capture, foot assist and neural blend |
 | [AutoDirector](docs/AUTODIRECTOR.md) | Prompt cues, music sections, group dance, style fusion, motion review |
 | [Universal Rig Compatibility](docs/UNIVERSAL_RIG.md) | Bone mapping, FK/IK and portable actions |
 | [Installation](docs/INSTALLATION.md) | Prerequisites and packaging |

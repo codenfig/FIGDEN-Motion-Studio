@@ -1,6 +1,6 @@
 # FIGDEN Motion Studio — User manual
 
-Version 1.0.0-rc.6 | Blender 4.5 LTS | Release candidate
+Version 1.0.0-rc.7 | Blender 4.5 LTS | Release candidate
 
 ![Workflow](images/workflow.svg)
 
@@ -56,3 +56,5 @@ This manual describes implemented controls, not a guarantee of successful render
 
 
 See [AutoDirector](AUTODIRECTOR.md) for the lightweight intelligent performance workflow.
+
+See [Expressive Motion Studio](EXPRESSIVE_MOTION.md) for timed motion composition, emotion cues, root-assist and webcam.

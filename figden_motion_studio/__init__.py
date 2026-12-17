@@ -3,13 +3,13 @@ bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 6 — testing only',
+    'warning':'Release candidate 7 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.6'
+RELEASE_VERSION = '1.0.0-rc.7'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -55,6 +55,10 @@ from .neural import CLASSES as NEURAL_CLASSES
 from .autodance import CLASSES as AUTODANCE_CLASSES
 from .rig_compatibility import CLASSES as RIG_COMPAT_CLASSES
 from .director import CLASSES as DIRECTOR_CLASSES
+from .expressive import CLASSES as EXPRESSIVE_CLASSES
+from .contact_assist import CLASSES as CONTACT_ASSIST_CLASSES
+from .webcam import CLASSES as WEBCAM_CLASSES
+from .expressive_core import EMOTION_GESTURES
 
 class FIGDEN_Settings(PropertyGroup):
     video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
@@ -131,6 +135,19 @@ class FIGDEN_Settings(PropertyGroup):
     video_layout: EnumProperty(name='Video layout',items=[('LANDSCAPE','Landscape 1080p',''),('PORTRAIT','Portrait 1080p','')],default='LANDSCAPE')
     mocap_clips: StringProperty(name='Dance actions (semicolon separated)',default='')
     mocap_blend_beats: FloatProperty(name='Crossfade beats',default=1,min=0,max=4)
+    motion_prompt: StringProperty(name='Motion prompt',default='Walk for 2 seconds, then wave right for 2 seconds, then celebrate for 2 seconds')
+    emotion_use_lyrics: BoolProperty(name='Use timed lyrics',default=False)
+    lyric_file: StringProperty(name='Timestamped lyrics (.lrc)',subtype='FILE_PATH')
+    performance_emotion: EnumProperty(name='Performance emotion',items=[(x,x.title(),'Lexical / procedural cue') for x in EMOTION_GESTURES],default='JOY')
+    expression_strength: FloatProperty(name='Expression strength',default=.7,min=0,max=1,subtype='FACTOR')
+    foot_assist_strength: FloatProperty(name='Foot assist strength',default=.8,min=0,max=1,subtype='FACTOR')
+    foot_assist_max: FloatProperty(name='Maximum root correction / height',default=.08,min=.01,max=.4)
+    foot_assist_tolerance: FloatProperty(name='Contact height / height',default=.05,min=.005,max=.2)
+    foot_assist_speed: FloatProperty(name='Contact speed / height per second',default=.6,min=.05,max=2)
+    webcam_index: bpy.props.IntProperty(name='Camera index',default=0,min=0,max=10)
+    webcam_seconds: bpy.props.IntProperty(name='Capture seconds',default=10,min=1,max=120)
+    neural_blend: FloatProperty(name='Neural example blend',default=.5,min=0,max=1,subtype='FACTOR')
+    neural_seed: bpy.props.IntProperty(name='Neural seed',default=42,min=0,max=1000000)
     director_prompt: StringProperty(name='Performance direction',default='Afrobeats, gentle verse and energetic chorus, cinematic camera')
     director_quiet_gain: FloatProperty(name='Quiet section gain',default=.7,min=0,max=1.5)
     director_high_gain: FloatProperty(name='High section gain',default=1.15,min=0,max=1.5)
@@ -423,7 +440,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES
 
 def register():
     for cls in CLASSES:

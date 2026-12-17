@@ -136,6 +136,8 @@ class FIGDEN_PT_library(bpy.types.Panel):
         layout.prop(s,'audio_path')
         layout.operator('figden.library_choreography',icon='ACTION')
         layout.operator('figden.correct_learned_feet')
+        layout.prop(s,'neural_blend')
+        layout.prop(s,'neural_seed')
         layout.operator('figden.neural_synthesis')
         row=layout.row(align=True)
         row.operator('figden.library_archive',text='Backup').save=True
@@ -159,4 +161,5 @@ class FIGDEN_PT_library(bpy.types.Panel):
             layout.label(text=str(exc),icon='ERROR')
 
 CLASSES=(FIGDEN_OT_library_save,FIGDEN_OT_library_load,FIGDEN_OT_rate_motion,FIGDEN_PT_library)
+
 
