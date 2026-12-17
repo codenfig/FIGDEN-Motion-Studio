@@ -50,6 +50,7 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     repeat_walk: bpy.props.BoolProperty(name='Synchronize walk cycle',default=True)
     terrain: bpy.props.BoolProperty(name='Follow terrain',default=True)
     obstacle: bpy.props.BoolProperty(name='Stop before obstacle',default=True)
+    detour: bpy.props.BoolProperty(name='Try local obstacle detour',default=True)
     auto_lock: bpy.props.BoolProperty(name='Apply calibrated foot locks after bake',default=False)
     clearance: bpy.props.FloatProperty(name='Obstacle clearance (m)',default=.35,min=.05,max=2)
     def invoke(self,context,event):
@@ -99,6 +100,16 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                     return None
                 ok,loc,normal,index = e.ray_cast(inv @ origin,local_dir.normalized(),distance=distance*scale)
                 return e.matrix_world @ loc if ok else None
+            def clear_segment(a,b):
+                delta = b-a
+                if delta.length < 1e-8:
+                    return True
+                direction = delta.normalized()
+                side = Vector((-direction.y,direction.x,0))
+                if side.length > 1e-8:
+                    side.normalize()
+                return not any(hit(o,a+Vector((0,0,h/unit))+side*w/unit,direction,delta.length+self.clearance/unit) is not None
+                    for o in obstacles for h in (.25,.8,1.4) for w in (-self.clearance,0,self.clearance))
             samples = []
             for i in range(count+1):
                 pos,tan = path.sample(min(length,i*speed/fps))
@@ -116,6 +127,30 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                         blocked = any(hit(o,pos+Vector((0,0,h/unit))+side*w/unit,forward,self.clearance/unit+speed/fps) is not None
                             for o in obstacles for h in (.25,.8,1.4) for w in (-self.clearance,0,self.clearance))
                         if blocked:
+                            if not self.detour or not samples:
+                                break
+                            # Try bounded lateral waypoints, then reconnect ahead.
+                            anchor = samples[-1][0]
+                            route = None
+                            for width in (2,4,8):
+                                for sign in (-1,1):
+                                    offset = side*sign*width*self.clearance/unit
+                                    ahead,_ = path.sample(min(length,i*speed/fps+width*self.clearance/unit*2))
+                                    target = Vector(ahead)
+                                    candidate = [anchor,anchor+offset,target+offset,target]
+                                    if all(clear_segment(a,b) for a,b in zip(candidate,candidate[1:])):
+                                        route = NavigationPath(candidate)
+                                        break
+                                if route:
+                                    break
+                            if route:
+                                # A detour is a safe partial route; do not jump back
+                                # onto the original timeline after reconnecting.
+                                steps = math.ceil(route.length/speed*fps)
+                                if len(samples)+steps <= 10001:
+                                    for j in range(1,steps+1):
+                                        p,t = route.sample(min(route.length,j*speed/fps))
+                                        samples.append((Vector(p),Vector(t)))
                             break
                 samples.append((pos,tan))
             if len(samples)<2:
