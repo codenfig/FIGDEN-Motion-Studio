@@ -5,7 +5,7 @@ import zipfile
 import ast
 ROOT=Path(__file__).resolve().parents[1]
 def build():
-    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-Performance-RC8.zip'
+    out=ROOT/'dist'/'FIGDEN-Motion-Studio-1.0.0-Choreography-RC9.zip'
     out.parent.mkdir(exist_ok=True)
     sources=sorted((ROOT/'figden_motion_studio').glob('*.py'))
     assert sources and (ROOT/'figden_motion_studio/__init__.py').is_file()
@@ -22,7 +22,7 @@ def build():
             z.writestr(info,(ROOT/name).read_bytes())
     with zipfile.ZipFile(out) as z:
         assert z.testzip() is None
-        for module in ('formation','webcam_live','live_pose_worker','pose_solver','expressive_core','expressive','contact_assist','webcam','director_core','director','universal_rig','rig_compatibility','portable_motion','autodance','library','video_motion','video_extract_worker','motion_match','library_automation','library_backup','neural'):
+        for module in ('remix_core','remix','spacing_core','group_avoidance','rhythm_core','rhythm_review','formation','webcam_live','live_pose_worker','pose_solver','expressive_core','expressive','contact_assist','webcam','director_core','director','universal_rig','rig_compatibility','portable_motion','autodance','library','video_motion','video_extract_worker','motion_match','library_automation','library_backup','neural'):
             assert 'figden_motion_studio/'+module+'.py' in z.namelist(), module
         for module in ('creative','library'):
             assert "bl_category='FIGDEN'" in z.read('figden_motion_studio/'+module+'.py').decode('utf-8')

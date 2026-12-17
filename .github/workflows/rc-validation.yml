@@ -18,7 +18,7 @@ jobs:
       - run: python scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: FIGDEN-Performance-RC8
+          name: FIGDEN-Choreography-RC9
           path: dist/*
   blender-smoke:
     runs-on: ubuntu-latest
@@ -33,6 +33,7 @@ jobs:
       - run: python tests/director_smoke.py
       - run: python tests/expressive_smoke.py
       - run: python tests/performance_rc8_smoke.py
+      - run: python tests/choreography_rc9_smoke.py
       - run: python tests/blender_smoke.py
 
 

@@ -131,6 +131,7 @@ class FIGDEN_PT_formation(bpy.types.Panel):
         l.prop(s,'formation_style'); l.prop(s,'formation_gap')
         l.operator('figden.group_formation')
         l.prop(s,'formation_proximity'); l.operator('figden.group_proximity')
+        l.prop(s,'avoidance_max'); l.operator('figden.group_avoidance')
         if s.formation_report: l.label(text=s.formation_report)
         l.label(text='Hip proximity estimate, not mesh collision detection')
 

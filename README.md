@@ -4,11 +4,13 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.8 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.9 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
 ## Features
+
+RC9 adds prompt-directed learned-motion remix, bounded animated group spacing correction, and soundtrack-aligned body/hip rhythm review. See [RC9 Choreography Tools](docs/CHOREOGRAPHY_RC9.md).
 
 RC8 adds persistent phase-conditioned style models, temporary live webcam pose preview, group formations and proximity review, and calibrated per-foot baking. See [RC8 Performance Tools](docs/PERFORMANCE_RC8.md).
 

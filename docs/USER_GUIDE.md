@@ -60,3 +60,5 @@ See [AutoDirector](AUTODIRECTOR.md) for the lightweight intelligent performance 
 See [Expressive Motion Studio](EXPRESSIVE_MOTION.md) for timed motion composition, emotion cues, root-assist and webcam.
 
 See [RC8 Performance Tools](PERFORMANCE_RC8.md) for persistent neural models, live webcam preview, group formations and calibrated per-foot baking.
+
+See [RC9 Choreography Tools](CHOREOGRAPHY_RC9.md) for learned remix, group spacing correction and soundtrack-aware rhythm review.

@@ -68,6 +68,9 @@ class FIGDEN_PT_autodance(bpy.types.Panel):
         l.prop(s,'dance_seed')
         l.operator('figden.autodance',icon='PLAY')
         l.operator('figden.fast_preview')
+        l.prop(s,'rhythm_auto_bpm')
+        l.operator('figden.rhythm_review')
+        if s.rhythm_summary: l.label(text=s.rhythm_summary)
 CLASSES=(FIGDEN_OT_autodance,FIGDEN_PT_autodance)
 
 
