@@ -3,7 +3,7 @@
 | Symptom | Checks and recovery |
 |---|---|
 | Add-on not visible | Enable it in Preferences > Add-ons; check ZIP contains figden_motion_studio/__init__.py; restart Blender. |
-| FIGDEN missing | Verify RC5 module version and remove stale duplicate installations. |
+| FIGDEN missing | Verify RC6 module version and remove stale duplicate installations. |
 | ImportError | Close Blender, reinstall a fresh package, inspect console traceback. |
 | Character not detected | Select mesh or armature in Object Mode; use Detect Character. |
 | Missing bones | Use a compatible MPFB rig; basic rig does not support all presets. |
@@ -27,4 +27,5 @@ afconvert -f WAVE -d LEI16@44100 input.mp3 output.wav
 ```
 
 When reporting a defect, include Blender version, OS, FIGDEN release, exact operator, reproduction steps, traceback, expected and actual result. Do not upload private project assets without permission. See [Testing](TESTING.md).
+
 

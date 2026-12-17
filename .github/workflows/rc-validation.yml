@@ -18,7 +18,7 @@ jobs:
       - run: python scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: FIGDEN-Universal-Rig-RC5
+          name: FIGDEN-AutoDirector-RC6
           path: dist/*
   blender-smoke:
     runs-on: ubuntu-latest
@@ -30,5 +30,7 @@ jobs:
       - name: Install Blender Python runtime
         run: python -m pip install bpy==4.5.0
       - run: python tests/universal_rig_smoke.py
+      - run: python tests/director_smoke.py
       - run: python tests/blender_smoke.py
+
 

@@ -8,12 +8,15 @@ from mathutils import Vector, Quaternion, Euler
 from .advanced import rig_for
 from .universal_rig import resolve, require, require_fk, BODY_REQUIRED, DANCE_ROLES, travel_bone
 from .audio import envelope, estimate_bpm
+from .director_core import sections as music_sections, section_gain, Motifs
 
 STYLES={
  'AFROBEATS':(1,.9,1,1), 'HIP_HOP':(.8,1.2,.8,1.2),
  'AMAPIANO':(.8,.65,1.25,1.1), 'DANCEHALL':(1.2,.8,.8,1),
  'POP':(.65,1.2,.85,.8), 'SLOW_GROOVE':(.65,.55,.45,.5),
- 'FREESTYLE':(1,1,1,1), 'STAGE':(.5,1.1,.4,.65)}
+ 'FREESTYLE':(1,1,1,1), 'STAGE':(.5,1.1,.4,.65),
+ 'BONGO_FLAVA':(.9,1.05,.8,.85), 'SINGELI':(.75,.8,1.35,1.25),
+ 'GWARA_GWARA':(.9,1.25,.9,1.1)}
 TAG='FIGDEN Dance Soundtrack'
 
 def tempo_map(values,dt,bpm):
@@ -58,14 +61,21 @@ def energy_sections(values,dt,window=4.0):
     reference=max(.0001,sorted(levels)[len(levels)//2])
     return [('QUIET' if v<.65*reference else 'HIGH' if v>1.3*reference else 'MID') for v in levels]
 
-def dance(context):
-    scene=context.scene
-    s=scene.figden_settings
-    rig=rig_for(context)
+def style_motion(style,t,sway,pulse,phrase):
+    if style=='AMAPIANO': sway*=.65; pulse*=.85
+    elif style=='HIP_HOP': sway=.65*sway+.35*math.sin(t/2)
+    elif style=='DANCEHALL': sway=.7*sway+.3*math.sin(2*t)
+    elif style=='SLOW_GROOVE': sway=math.sin(t/2); pulse=(1-math.cos(t))/2
+    elif style=='SINGELI': sway=.55*sway+.45*math.sin(2*t); pulse=.6*pulse+.4*(1-math.cos(4*t))/2
+    elif style=='BONGO_FLAVA': sway=.8*sway+.2*math.sin(t/2)
+    elif style=='GWARA_GWARA': sway=.65*sway+.35*math.sin(t/2); phrase=.6*phrase+.4*math.sin(t/2)
+    return sway,pulse,phrase
+
+def validate_dancer(rig):
     if rig.data.pose_position!='POSE':
         raise ValueError('Use Pose Position')
-    ad=rig.animation_data_create()
-    if ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks):
+    ad=rig.animation_data
+    if ad and (ad.use_tweak_mode or any(not t.mute for t in ad.nla_tracks)):
         raise ValueError('Exit NLA tweak mode and mute active NLA tracks')
     mapping=resolve(rig)
     require(mapping,BODY_REQUIRED)
@@ -77,15 +87,17 @@ def dance(context):
     if travel: require_fk(rig,[travel])
     if any(b.rotation_mode=='AXIS_ANGLE' for b in bones.values()):
         raise ValueError('Use Euler or quaternion rotation modes')
+    return mapping,bones,travel
+
+def prepare_music(context):
+    scene=context.scene
+    s=scene.figden_settings
     fps=scene.render.fps/scene.render.fps_base
-    bpm=s.bpm
-    phase=s.beat_phase
-    duration=s.duration
-    local_tempos=None
-    dynamics=None
-    sections=None
-    path=bpy.path.abspath(s.audio_path)
+    bpm,phase,duration=s.bpm,s.beat_phase,s.duration
+    local_tempos=dynamics=accents=sections=regions=dt=tempo_hop=None
+    strip=None
     if s.dance_music:
+        path=bpy.path.abspath(s.audio_path)
         if not os.path.isfile(path):
             raise ValueError('Select a music file')
         if s.beat_analyze_audio:
@@ -95,33 +107,46 @@ def dance(context):
                 local_tempos,tempo_hop=tempo_map(values,dt,bpm)
                 dynamics,accents=dynamics_map(values,dt)
                 sections=energy_sections(values,dt)
+                regions=music_sections(values,dt)
                 onset=[0]+[max(0,b-a) for a,b in zip(values,values[1:])]
                 bins=max(1,round(60/bpm/dt))
                 phase=max(range(bins),key=lambda k:sum(onset[k::bins]))*dt
             except (wave.Error,ValueError) as exc:
-                raise ValueError('Automatic tempo requires readable audio (FFmpeg for compressed formats): '+str(exc))
-        sound=bpy.data.sounds.load(path,check_existing=True)
-        # Sequencer determines duration for compressed audio too.
+                raise ValueError('Automatic tempo requires readable rhythmic audio (FFmpeg for compressed formats): '+str(exc))
         editor=scene.sequence_editor_create()
-        channel=max((x.channel for x in editor.strips),default=0)+1
-        if channel>128:
-            raise ValueError('No free sequencer channel')
+        used={x.channel for x in editor.strips}
+        channel=next((i for i in range(1,129) if i not in used),None)
+        if channel is None: raise ValueError('No free sequencer channel')
         strip=editor.strips.new_sound(name=TAG,filepath=path,channel=channel,frame_start=1)
         duration=strip.frame_final_duration/fps
-    else:
-        strip=None
+    end=max(2,int(round(strip.frame_final_end))-1 if strip else math.ceil(duration*fps))
+    if not 0<duration<=1800:
+        if strip: scene.sequence_editor.strips.remove(strip)
+        raise ValueError('Dance duration must be between 0 and 1800 seconds')
+    return dict(fps=fps,bpm=bpm,phase=phase,duration=duration,end=end,
+                local_tempos=local_tempos,tempo_hop=tempo_hop,dynamics=dynamics,
+                accents=accents,sections=sections,regions=regions,dt=dt),strip
+
+def bake_dance(context,rig,validated,plan,seed):
+    s=context.scene.figden_settings
+    mapping,bones,travel=validated
+    fps,bpm,phase,end=(plan[k] for k in ('fps','bpm','phase','end'))
+    local_tempos,tempo_hop,dynamics,accents,sections,regions,dt=(plan[k] for k in ('local_tempos','tempo_hop','dynamics','accents','sections','regions','dt'))
+    motifs=Motifs(seed,s.dance_variety)
     action=None
-    old,slot=ad.action,ad.action_slot
-    timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.sync_mode)
     try:
-        if not 0<duration<=1800:
-            raise ValueError('Dance duration must be between 0 and 1800 seconds')
-        h,a,f,b=STYLES[s.dance_style]
-        h*=s.dance_hip; a*=s.dance_arms; f*=s.dance_feet; b*=s.dance_bounce
+        style=s.dance_style
+        secondary=s.dance_style_secondary
+        mix=s.dance_style_mix if secondary!='NONE' else 0.
+        h,a,f,b=STYLES[style]
+        if mix:
+            h,a,f,b=[x*(1-mix)+y*mix for x,y in zip((h,a,f,b),STYLES[secondary])]
+        base_h=h*s.dance_hip; base_a=a*s.dance_arms; base_f=f*s.dance_feet; base_b=b*s.dance_bounce
         energy=s.intensity
         height=max(x.head_local.z for x in rig.data.bones)-min(x.head_local.z for x in rig.data.bones)
         rest={n:bone.bone.matrix_local.to_quaternion() for n,bone in bones.items()}
         samples={}
+        previous_rot={}
         def add(n,prop,frame,values):
             for i,v in enumerate(values):
                 samples.setdefault((bones[n].path_from_id(prop),i),[]).extend((frame,v))
@@ -129,8 +154,14 @@ def dance(context):
             if n not in bones: return
             q=rest[n].inverted() @ Euler(tuple(math.radians(v) for v in (x*energy+base_x,y*energy+base_y,z*energy)),'XYZ').to_quaternion() @ rest[n]
             mode=bones[n].rotation_mode
-            add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,q if mode=='QUATERNION' else q.to_euler(mode))
-        end=max(2,math.ceil(duration*fps))
+            prev=previous_rot.get(n)
+            if mode=='QUATERNION':
+                if prev is not None and q.dot(prev)<0: q.negate()
+                result=q
+            else:
+                result=q.to_euler(mode,prev) if prev is not None else q.to_euler(mode)
+            previous_rot[n]=result.copy()
+            add(n,'rotation_quaternion' if mode=='QUATERNION' else 'rotation_euler',frame,result)
         step=max(1,math.floor(fps*60/max(local_tempos or [bpm])/8))
         frames=list(range(1,end,step))+[end]
         beat=-phase*bpm/60
@@ -155,16 +186,19 @@ def dance(context):
                 mix=pos-int(pos)
                 loudness=dynamics[i]*(1-mix)+dynamics[j]*mix
                 accent=accents[i]*(1-mix)+accents[j]*mix
-            energy=s.intensity*(.08+.92*min(1,loudness))
+            energy=min(1.15,s.intensity*(.08+.92*min(1,loudness))*section_gain(regions,now,s.director_quiet_gain,s.director_high_gain))
+            arms,feet,hips,bounce,gesture=motifs.at(beat)
+            h,a,f,b=base_h*hips,base_a*arms,base_f*feet,base_b*bounce
             t=math.pi*beat
             sway=math.sin(t)
             pulse=(1-math.cos(2*t))/2
             pulse=min(1.35,pulse*(1+.3*accent))
             phrase=math.sin(t/8)
-            if s.dance_style=='AMAPIANO': sway*=.65; pulse*=.85
-            elif s.dance_style=='HIP_HOP': sway=.65*sway+.35*math.sin(t/2)
-            elif s.dance_style=='DANCEHALL': sway=.7*sway+.3*math.sin(2*t)
-            elif s.dance_style=='SLOW_GROOVE': sway=math.sin(t/2); pulse=(1-math.cos(t))/2
+            primary=style_motion(style,t,sway,pulse,phrase)
+            if mix:
+                other=style_motion(secondary,t,sway,pulse,phrase)
+                sway,pulse,phrase=[x*(1-mix)+y*mix for x,y in zip(primary,other)]
+            else: sway,pulse,phrase=primary
             variation=.85+.15*math.cos(t/16)
             fade=min(1,(frame-1)/max(1,fps*.3),(end-frame)/max(1,fps*.3))
             sway*=fade; pulse*=fade
@@ -187,7 +221,7 @@ def dance(context):
                 direction=bones['upperarm01.'+side].bone.tail_local-bones['upperarm01.'+side].bone.head_local
                 outward=1 if direction.x>=0 else -1
                 arm_drop=max(0,45-math.degrees(math.atan2(-direction.z,max(abs(direction.x),1e-6))))
-                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*12*a*pulse,sign*12*a*phrase*fade,base_y=outward*arm_drop)
+                rotate('upperarm01.'+side,frame,12*a*sign*sway*variation,outward*12*a*pulse,sign*a*(12*phrase+10*gesture*pulse)*fade,base_y=outward*arm_drop)
                 rotate('lowerarm01.'+side,frame,-18*a*sign*sway,0,sign*8*a*pulse,base_x=-25*a)
                 rotate('wrist.'+side,frame,5*a*sway,0,sign*7*a*pulse)
         action=bpy.data.actions.new('FIGDEN Continuous '+s.dance_style)
@@ -205,6 +239,11 @@ def dance(context):
         action['figden_semantic_mapping']=json.dumps(mapping)
         action['figden_dance_bpm']=bpm
         action['figden_dance_style']=s.dance_style
+        action['figden_secondary_style']=secondary
+        action['figden_style_mix']=mix
+        action['figden_variation_seed']=seed
+        action['figden_variation_amount']=s.dance_variety
+        if regions: action['figden_music_sections']=json.dumps(regions,separators=(',',':'))
         if dynamics:
             action['figden_music_dynamics']=True
             action['figden_energy_sections']=','.join(sections)
@@ -212,33 +251,69 @@ def dance(context):
         if local_tempos:
             action['figden_local_tempos']=local_tempos
             action['figden_tempo_hop']=tempo_hop
-        if old: old.use_fake_user=True
-        ad.action=action
-        ad.action_slot=newslot
+        return action
+    except Exception:
+        if action: bpy.data.actions.remove(action)
+        raise
+
+def dance_many(context,rigs,varied=False):
+    """Bake all performers first, then assign actions and one shared soundtrack."""
+    scene=context.scene
+    s=scene.figden_settings
+    if not 1<=len(rigs)<=12 or len(set(r.name for r in rigs))!=len(rigs):
+        raise ValueError('Select 1–12 distinct armatures')
+    validated=[validate_dancer(rig) for rig in rigs]
+    timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.sync_mode)
+    old_settings=(s.motion,s.bpm,s.beat_phase)
+    previous=[]
+    for rig in rigs:
+        ad=rig.animation_data
+        previous.append((rig,ad.action if ad else None,ad.action_slot if ad else None,bool(ad)))
+    generated=[]
+    strip=None
+    try:
+        plan,strip=prepare_music(context)
+        if plan['duration']*len(rigs)>3600: raise ValueError('Group dance exceeds 3600 performer-seconds; split the soundtrack')
+        # Section timing and audio decoding are shared by every performer.
+        for i,(rig,valid) in enumerate(zip(rigs,validated)):
+            seed=s.dance_seed+(i*101 if varied else 0)
+            generated.append(bake_dance(context,rig,valid,plan,seed))
+        for (rig,old,slot,had),action in zip(previous,generated):
+            if old: old.use_fake_user=True
+            ad=rig.animation_data_create()
+            ad.action=action
+            ad.action_slot=action.slots[0]
         scene.frame_start=1
-        scene.frame_end=end
+        scene.frame_end=plan['end']
         scene.frame_set(1)
         if strip:
             strip.volume=s.dance_volume
             strip.mute=False
             scene.sync_mode='AUDIO_SYNC'
-            for other in list(editor.strips):
-                if other!=strip and other.get('figden_dance_audio',False):
-                    editor.strips.remove(other)
             strip['figden_dance_audio']=True
-        s.motion=action.name
-        s.bpm=bpm
-        s.beat_phase=phase
-        return action
+            for other in list(scene.sequence_editor.strips):
+                if other!=strip and other.get('figden_dance_audio',False):
+                    scene.sequence_editor.strips.remove(other)
+        s.motion=generated[0].name
+        s.bpm=plan['bpm']
+        s.beat_phase=plan['phase']
+        return generated
     except Exception:
-        ad.action=old
-        if old and slot: ad.action_slot=slot
-        if action: bpy.data.actions.remove(action)
-        if strip: editor.strips.remove(strip)
+        for rig,old,slot,had in previous:
+            if rig.animation_data:
+                rig.animation_data.action=old
+                if old and slot: rig.animation_data.action_slot=slot
+                if not had: rig.animation_data_clear()
+        for action in generated: bpy.data.actions.remove(action)
+        if strip: scene.sequence_editor.strips.remove(strip)
         scene.frame_start,scene.frame_end=timeline[:2]
         scene.sync_mode=timeline[4]
         scene.frame_set(timeline[2],subframe=timeline[3])
+        s.motion,s.bpm,s.beat_phase=old_settings
         raise
+
+def dance(context):
+    return dance_many(context,[rig_for(context)])[0]
 
 class FIGDEN_OT_real_dance(bpy.types.Operator):
     bl_idname='figden.real_dance'
@@ -261,7 +336,7 @@ class FIGDEN_PT_real_dance(bpy.types.Panel):
     bl_category='FIGDEN'
     def draw(self,context):
         s=context.scene.figden_settings
-        for p in ('dance_style','intensity','dance_hip','dance_arms','dance_feet','dance_bounce','bpm','beat_phase','dance_music'):
+        for p in ('dance_style','intensity','dance_hip','dance_arms','dance_feet','dance_bounce','dance_style_secondary','dance_style_mix','dance_variety','dance_seed','bpm','beat_phase','dance_music'):
             self.layout.prop(s,p)
         if s.dance_music:
             for p in ('audio_path','beat_analyze_audio','dance_volume'):
@@ -271,4 +346,5 @@ class FIGDEN_PT_real_dance(bpy.types.Panel):
         self.layout.operator('figden.real_dance')
 
 CLASSES=(FIGDEN_OT_real_dance,FIGDEN_PT_real_dance)
+
 

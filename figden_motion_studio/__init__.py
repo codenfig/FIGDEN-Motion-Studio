@@ -3,13 +3,13 @@ bl_info = {
     'name':'FIGDEN Motion Studio',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 2 — testing only',
+    'warning':'Release candidate 6 — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.5'
+RELEASE_VERSION = '1.0.0-rc.6'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
@@ -54,6 +54,7 @@ from .library_backup import CLASSES as BACKUP_CLASSES
 from .neural import CLASSES as NEURAL_CLASSES
 from .autodance import CLASSES as AUTODANCE_CLASSES
 from .rig_compatibility import CLASSES as RIG_COMPAT_CLASSES
+from .director import CLASSES as DIRECTOR_CLASSES
 
 class FIGDEN_Settings(PropertyGroup):
     video_python: StringProperty(name='AI Python executable',subtype='FILE_PATH',default='~/Documents/Blenders/FIGDEN-Motion-Studio/video-learning-env/bin/python')
@@ -69,7 +70,7 @@ class FIGDEN_Settings(PropertyGroup):
     studio_motion: EnumProperty(name='Camera motion',items=[(x,x.title(),'') for x in ('STATIC','ORBIT','DOLLY','PAN','ZOOM')],default='STATIC')
     studio_switch: BoolProperty(name='Automatic camera cuts',default=True)
     studio_shot_seconds: FloatProperty(name='Shot duration seconds',default=4,min=.5,max=60)
-    studio_reactive: EnumProperty(name='Reactive lighting',items=[('OFF','Off',''),('BEAT','BPM pulse',''),('AUDIO','WAV amplitude','')],default='OFF')
+    studio_reactive: EnumProperty(name='Reactive lighting',items=[('OFF','Off',''),('BEAT','BPM pulse',''),('AUDIO','Audio amplitude','')],default='OFF')
     studio_fog: BoolProperty(name='Volumetric fog',default=False)
     studio_quality: EnumProperty(name='Render quality',items=[(x,x.title(),'') for x in ('DRAFT','STANDARD','CINEMATIC')],default='DRAFT')
     studio_intel: BoolProperty(name='Lightweight Intel Mac preview',default=True)
@@ -114,7 +115,7 @@ class FIGDEN_Settings(PropertyGroup):
     foot_min_frames: bpy.props.IntProperty(name='Minimum contact frames',default=3,min=2,max=120)
     ik_influence: FloatProperty(name='IK influence',default=0,min=0,max=1)
     layer_weight: FloatProperty(name='Layer influence',default=1,min=0,max=1)
-    audio_path: StringProperty(name='Audio file (WAV for tempo analysis)',subtype='FILE_PATH')
+    audio_path: StringProperty(name='Audio file (WAV or compressed via FFmpeg)',subtype='FILE_PATH')
     travel_distance: FloatProperty(name='Travel Y (units)',default=2,min=-100,max=100)
     choreography: StringProperty(name='Preset IDs',default='GROOVE,RAP,TWO_STEP')
     transition: FloatProperty(name='Transition seconds',default=.25,min=0,max=5)
@@ -130,6 +131,20 @@ class FIGDEN_Settings(PropertyGroup):
     video_layout: EnumProperty(name='Video layout',items=[('LANDSCAPE','Landscape 1080p',''),('PORTRAIT','Portrait 1080p','')],default='LANDSCAPE')
     mocap_clips: StringProperty(name='Dance actions (semicolon separated)',default='')
     mocap_blend_beats: FloatProperty(name='Crossfade beats',default=1,min=0,max=4)
+    director_prompt: StringProperty(name='Performance direction',default='Afrobeats, gentle verse and energetic chorus, cinematic camera')
+    director_quiet_gain: FloatProperty(name='Quiet section gain',default=.7,min=0,max=1.5)
+    director_high_gain: FloatProperty(name='High section gain',default=1.15,min=0,max=1.5)
+    director_music_cuts: BoolProperty(name='Music-section camera cuts',default=False)
+    director_camera_bias: EnumProperty(name='Shot preference',items=[('AUTO','Automatic',''),('WIDE','Wide shots',''),('CLOSE','Close shots','')],default='AUTO')
+    director_group_mode: EnumProperty(name='Group choreography',items=[('UNISON','Synchronized','Same beat and variation seed'),('VARIED','Complementary','Same beat, distinct phrase variations')],default='UNISON')
+    director_build_studio: BoolProperty(name='Build stage after dance',default=False)
+    director_add_markers: BoolProperty(name='Create music section markers',default=True)
+    director_analysis_summary: StringProperty(default='')
+    director_quality_summary: StringProperty(default='')
+    dance_variety: FloatProperty(name='Phrase variation',default=.55,min=0,max=1,subtype='FACTOR')
+    dance_seed: bpy.props.IntProperty(name='Choreography seed',default=42,min=0,max=1000000)
+    dance_style_secondary: EnumProperty(name='Blend with style',items=[('NONE','None','')]+[(k,k.replace('_',' ').title(),'Procedural style') for k in STYLES],default='NONE')
+    dance_style_mix: FloatProperty(name='Secondary style blend',default=.5,min=0,max=1,subtype='FACTOR')
     dance_style: EnumProperty(name='Dance style',items=[(k,k.replace('_',' ').title(),'Procedural style') for k in STYLES],default='AFROBEATS')
     dance_music: BoolProperty(name='Use full soundtrack',default=True)
     dance_volume: FloatProperty(name='Music volume',default=1,min=0,max=1)
@@ -139,7 +154,7 @@ class FIGDEN_Settings(PropertyGroup):
     dance_bounce: FloatProperty(name='Bounce',default=.65,min=0,max=1)
     beat_phase: FloatProperty(name='Beat phase (seconds)',default=0,min=0,max=2)
     beats_per_clip: EnumProperty(name='Beats per clip',items=[(str(n),str(n),'') for n in (1,2,4,8,16)],default='4')
-    beat_analyze_audio: BoolProperty(name='Estimate tempo and phase from WAV',default=False)
+    beat_analyze_audio: BoolProperty(name='Estimate tempo and phase from audio',default=False)
     beat_auto_dance: BoolProperty(name='Seeded automatic dance',default=False)
     beat_seed: bpy.props.IntProperty(name='Random seed',default=42)
     beat_clip_count: bpy.props.IntProperty(name='Clip count',default=16,min=1,max=1000)
@@ -408,7 +423,7 @@ class FIGDEN_PT_main(Panel):
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES
 
 def register():
     for cls in CLASSES:
@@ -420,4 +435,5 @@ def unregister():
         del bpy.types.Scene.figden_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
+
 

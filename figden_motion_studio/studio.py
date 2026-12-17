@@ -4,6 +4,8 @@ import math
 from mathutils import Vector
 from .stage import rig_for
 from .audio import envelope
+from .universal_rig import travel_bone
+from .director_core import sections as music_sections, camera_schedule
 
 TAG='figden_studio_owned'
 STYLES={'STUDIO':((1,.92,.82),(.82,.9,1),(1,.95,.85)),
@@ -49,8 +51,9 @@ def build(context):
     first,last=scene.frame_start,scene.frame_end
     fps=scene.render.fps/scene.render.fps_base
     audio=None
-    if s.studio_reactive=='AUDIO':
+    if s.studio_reactive=='AUDIO' or (s.studio_switch and s.director_music_cuts):
         audio=envelope(bpy.path.abspath(s.audio_path))
+    regions=music_sections(*audio) if audio and s.studio_switch and s.director_music_cuts else None
     old=owned(scene)
     oldcam=scene.camera
     col=bpy.data.collections.new('FIGDEN Music Video Studio')
@@ -83,11 +86,12 @@ def build(context):
         target.location=(0,0,.55*h)
         con=target.constraints.new('COPY_LOCATION')
         con.target=rig
-        con.subtarget='root' if 'root' in rig.pose.bones else ''
+        root=travel_bone(rig)
+        con.subtarget=root.name if root else ''
         con.use_offset=True
         # Root rest height varies by rig; offset relative to its rest head.
         if con.subtarget:
-            target.location=center+Vector((0,0,.55*h))-(rig.matrix_world @ rig.data.bones['root'].head_local)
+            target.location=center+Vector((0,0,.55*h))-(rig.matrix_world @ rig.data.bones[con.subtarget].head_local)
         else:
             target.location=center+Vector((0,0,.55*h))-rig.matrix_world.translation
         cameras=[]
@@ -127,7 +131,7 @@ def build(context):
                 if (last-first)/step>20000: raise ValueError('Reactive lighting sample limit exceeded')
                 peak=max(audio[0]) if audio else 1
                 for frame in range(first,last+1,step):
-                    if audio:
+                    if audio and s.studio_reactive=='AUDIO':
                         values,dt=audio; k=int((frame-first)/fps/dt); v=values[k]/max(peak,1e-9) if k<len(values) else 0
                     else:
                         beat=(frame-first)/fps*s.bpm/60; v=(1+math.cos(2*math.pi*beat))/2
@@ -141,10 +145,15 @@ def build(context):
             box('Atmosphere',center+Vector((0,0,2*h)),(12*h,12*h,4*h),m)
         scene.camera=cameras[0]
         if s.studio_switch:
-            step=max(1,round(s.studio_shot_seconds*fps))
-            if (last-first)/step>1000: raise ValueError('Camera cut limit exceeded')
-            for i,frame in enumerate(range(first,last+1,step)):
-                marker=scene.timeline_markers.new('FIGDEN Studio / '+str(i+1),frame=frame); marker.camera=cameras[i%3]
+            if regions:
+                plan=camera_schedule(regions,(last-first+1)/fps,s.studio_shot_seconds,s.director_camera_bias)
+                cuts={min(last,first+round(t*fps)):camera for t,camera in plan}
+            else:
+                step=max(1,round(s.studio_shot_seconds*fps))
+                if (last-first)/step>1000: raise ValueError('Camera cut limit exceeded')
+                cuts={frame:i%3 for i,frame in enumerate(range(first,last+1,step))}
+            for i,(frame,index) in enumerate(sorted(cuts.items())):
+                marker=scene.timeline_markers.new('FIGDEN Studio / '+str(i+1),frame=frame); marker.camera=cameras[index]
         for c in old: cleanup(scene,c)
         scene.frame_set(scene.frame_current)
         return col
@@ -217,3 +226,4 @@ class FIGDEN_PT_studio(bpy.types.Panel):
         self.layout.operator('figden.studio_clear')
 
 CLASSES=(FIGDEN_OT_studio_build,FIGDEN_OT_studio_quality,FIGDEN_OT_studio_clear,FIGDEN_PT_studio)
+

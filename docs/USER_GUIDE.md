@@ -1,6 +1,6 @@
 # FIGDEN Motion Studio — User manual
 
-Version 1.0.0-rc.5 | Blender 4.5 LTS | Release candidate
+Version 1.0.0-rc.6 | Blender 4.5 LTS | Release candidate
 
 ![Workflow](images/workflow.svg)
 
@@ -51,5 +51,8 @@ See [Advanced animation](ADVANCED_ANIMATION.md) for presets, retargeting, clip e
 - Full timeline is restored after test rendering.
 - Final MP4 plays from beginning to end with correct orientation and audio.
 
-This manual describes implemented controls, not a guarantee of successful rendering on every platform. RC5 runtime acceptance and visual quality remain unverified.
+This manual describes implemented controls, not a guarantee of successful rendering on every platform. RC6 runtime acceptance and visual quality remain unverified.
 
+
+
+See [AutoDirector](AUTODIRECTOR.md) for the lightweight intelligent performance workflow.

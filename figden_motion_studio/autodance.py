@@ -62,7 +62,12 @@ class FIGDEN_PT_autodance(bpy.types.Panel):
         l=self.layout
         for p in ('character','audio_path','autodance_source','library_category','autodance_auto_style','dance_style','intensity','dance_volume','autodance_foot_lock'):
             l.prop(s,p)
+        l.prop(s,'dance_style_secondary')
+        if s.dance_style_secondary!='NONE': l.prop(s,'dance_style_mix')
+        l.prop(s,'dance_variety')
+        l.prop(s,'dance_seed')
         l.operator('figden.autodance',icon='PLAY')
         l.operator('figden.fast_preview')
 CLASSES=(FIGDEN_OT_autodance,FIGDEN_PT_autodance)
+
 

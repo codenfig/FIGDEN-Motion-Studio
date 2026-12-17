@@ -4,11 +4,13 @@
 
 **Made by Michael Baltazar Chambi**
 
-**v1.0.0-rc.5 · Blender 4.5 LTS · Internal release candidate**
+**v1.0.0-rc.6 · Blender 4.5 LTS · Internal release candidate**
 
 Blender-native humanoid animation, choreography and music video production.
 
 ## Features
+
+RC6 adds the local AutoDirector: energy-based music regions, keyword-controlled direction, seeded phrase variation, procedural style fusion, synchronized group choreography, section-aware camera cuts and sampled motion review. No cloud model or GPU is required.
 
 250 selectable procedural presets and variants, semantic FIGDEN / MPFB / Mixamo humanoid rig mapping, IK and foot locking, Mixamo retargeting, facial animation and optional Rhubarb lip sync, beat choreography, NLA clip editor, stage and lighting, camera direction, FBX/GLB export and MP4 configuration. Presets are not 250 unique recorded dances.
 
@@ -18,6 +20,7 @@ Blender-native humanoid animation, choreography and music video production.
 
 | Guide | Contents |
 |---|---|
+| [AutoDirector](docs/AUTODIRECTOR.md) | Prompt cues, music sections, group dance, style fusion, motion review |
 | [Universal Rig Compatibility](docs/UNIVERSAL_RIG.md) | Bone mapping, FK/IK and portable actions |
 | [Installation](docs/INSTALLATION.md) | Prerequisites and packaging |
 | [User manual](docs/USER_GUIDE.md) | Complete guided video production |
@@ -44,4 +47,5 @@ Initial Linux CI smoke and packaging passed in [run 11](https://github.com/coden
 
 ## Creative Studio
 Open the FIGDEN sidebar. Select a compatible rig, choose Dance, Clips or Existing animation, configure soundtrack, stage, camera and output. Save a backup, Prepare Complete Music Video, inspect the production report and camera preview, then Render Final MP4. Preparation may partially modify the scene if a later step fails. Rendering requires local Blender and compatible graphics hardware.
+
 

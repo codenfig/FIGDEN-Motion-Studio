@@ -9,7 +9,7 @@ from .rigging import find_armature
 def envelope(path):
     import os, shutil, subprocess, tempfile
     if not str(path).lower().endswith('.wav'):
-        ffmpeg=shutil.which('ffmpeg')
+        ffmpeg=shutil.which('ffmpeg') or next((p for p in ('/usr/local/bin/ffmpeg','/opt/homebrew/bin/ffmpeg') if os.path.isfile(p) and os.access(p,os.X_OK)),None)
         if not ffmpeg: raise ValueError('Install FFmpeg and add it to PATH for compressed audio analysis')
         with tempfile.TemporaryDirectory(prefix='figden_audio_') as tmp:
             wav=os.path.join(tmp,'audio.wav')
@@ -140,3 +140,4 @@ class FIGDEN_PT_audio(bpy.types.Panel):
         col.operator('figden.import_motion')
 
 CLASSES=(FIGDEN_OT_analyze_audio,FIGDEN_OT_audio_jaw,FIGDEN_OT_import_motion,FIGDEN_PT_audio)
+
