@@ -50,6 +50,8 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     repeat_walk: bpy.props.BoolProperty(name='Synchronize walk cycle',default=True)
     terrain: bpy.props.BoolProperty(name='Follow terrain',default=True)
     obstacle: bpy.props.BoolProperty(name='Stop before obstacle',default=True)
+    auto_stride: bpy.props.BoolProperty(name='Estimate stride from leg length',default=True)
+    avoid_characters: bpy.props.BoolProperty(name='Avoid other characters at bake pose',default=True)
     detour: bpy.props.BoolProperty(name='Try local obstacle detour',default=True)
     auto_lock: bpy.props.BoolProperty(name='Apply calibrated foot locks after bake',default=False)
     clearance: bpy.props.FloatProperty(name='Obstacle clearance (m)',default=.35,min=.05,max=2)
@@ -110,6 +112,12 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                     side.normalize()
                 return not any(hit(o,a+Vector((0,0,h/unit))+side*w/unit,direction,delta.length+self.clearance/unit) is not None
                     for o in obstacles for h in (.25,.8,1.4) for w in (-self.clearance,0,self.clearance))
+            if self.avoid_characters:
+                other_rigs = [o for o in scene.objects if o.type=='ARMATURE' and o!=rig]
+                for obj in scene.objects:
+                    if obj.type=='MESH' and any(m.type=='ARMATURE' and m.object in other_rigs for m in obj.modifiers):
+                        if obj not in obstacles:
+                            obstacles.append(obj)
             samples = []
             i = -1
             while i < count:
@@ -167,7 +175,18 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                 lo,hi = source.frame_range
                 if hi-lo < 1:
                     raise ValueError('Walking Action needs a complete cycle')
-                cycle_frames = self.stride_m / s.navigation_speed * fps
+                stride = self.stride_m
+                if self.auto_stride:
+                    from .universal_rig import resolve
+                    mapping = resolve(rig)
+                    lengths = []
+                    for side in ('L','R'):
+                        bones = [rig.data.bones.get(mapping.get(role+'.'+side,'')) for role in ('upperleg01','lowerleg01')]
+                        if all(bones):
+                            lengths.append(sum((rig.matrix_world.to_3x3() @ (b.tail_local-b.head_local)).length for b in bones)*unit)
+                    if lengths:
+                        stride = max(.1,min(5,1.6*sum(lengths)/len(lengths)))
+                cycle_frames = stride / s.navigation_speed * fps
                 track = ad.nla_tracks.new()
                 track.name = 'FIGDEN Path Walk'
                 ad.action = None
