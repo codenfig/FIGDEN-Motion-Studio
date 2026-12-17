@@ -25,6 +25,7 @@ class FIGDEN_OT_create_walk_path(bpy.types.Operator):
     bl_idname = 'figden.create_walk_path'
     bl_label = 'Create Walking Path'
     bl_options = {'REGISTER','UNDO'}
+    open_path: bpy.props.BoolProperty(default=False)
     def execute(self, context):
         s = context.scene.figden_settings
         data = bpy.data.curves.new('FIGDEN Walking Path','CURVE')
@@ -36,16 +37,21 @@ class FIGDEN_OT_create_walk_path(bpy.types.Operator):
             a = i*math.pi/2
             p.co = (radius*math.cos(a),radius*math.sin(a),0)
             p.handle_left_type = p.handle_right_type = 'AUTO'
-        spline.use_cyclic_u = True
+        spline.use_cyclic_u = not self.open_path
         obj = bpy.data.objects.new(data.name,data)
         context.collection.objects.link(obj)
         s.navigation_curve = obj
+        if self.open_path:
+            rig = find_armature(s.character or context.active_object)
+            if rig:
+                obj.location = rig.matrix_world.translation - spline.bezier_points[0].co
         return {'FINISHED'}
 
 class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     bl_idname = 'figden.bake_walk_path'
     bl_label = 'Bake Path Travel'
     bl_options = {'REGISTER','UNDO'}
+    facing: bpy.props.EnumProperty(items=[('AUTO','Automatic','Estimate from foot bones'),('PY','+Y',''),('NY','-Y',''),('PX','+X',''),('NX','-X','')],default='PY')
     stride_m: bpy.props.FloatProperty(name='Distance per walk cycle (m)',default=1.4,min=.1,max=5)
     repeat_walk: bpy.props.BoolProperty(name='Synchronize walk cycle',default=True)
     terrain: bpy.props.BoolProperty(name='Follow terrain',default=True)
@@ -203,10 +209,23 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
             rig.parent = carrier
             rig.matrix_world = old_world
             origin = old_world.translation.copy()
+            carrier['figden_original_matrix'] = [v for row in old_world for v in row]
+            facing = self.facing
+            if facing == 'AUTO':
+                from .universal_rig import resolve
+                mapping = resolve(rig)
+                directions = []
+                for side in ('L','R'):
+                    b = rig.data.bones.get(mapping.get('foot.'+side,''))
+                    if b:
+                        directions.append(old_world.to_3x3() @ (b.tail_local-b.head_local))
+                d = sum(directions,Vector((0,0,0)))
+                facing = ('PX' if d.x>0 else 'NX') if abs(d.x)>abs(d.y) else ('NY' if d.y<0 else 'PY')
+            offset = {'PY':0,'NY':math.pi,'PX':math.pi/2,'NX':-math.pi/2}[facing]
             previous = None
             for i,(pos,tan) in enumerate(samples):
                 tangent = Vector(tan)
-                yaw = math.atan2(-tangent.x,tangent.y)
+                yaw = math.atan2(-tangent.x,tangent.y) + offset
                 if previous is not None:
                     yaw = previous + (yaw-previous+math.pi)%(2*math.pi)-math.pi
                 previous = yaw
@@ -263,6 +282,85 @@ class FIGDEN_OT_tag_navigation_mesh(bpy.types.Operator):
                 obj['figden_nav_'+self.role.lower()] = True
         return {'FINISHED'}
 
+
+class FIGDEN_OT_follow_path_simple(bpy.types.Operator):
+    bl_idname = 'figden.follow_path_simple'
+    bl_label = 'Make Character Follow Path'
+    bl_options = {'REGISTER','UNDO'}
+    def execute(self,context):
+        s=context.scene.figden_settings
+        rig=find_armature(s.character or context.active_object)
+        if not rig or rig.parent or not s.navigation_curve:
+            self.report({'ERROR'},'Select an unparented character and create a path first')
+            return {'CANCELLED'}
+        ad=rig.animation_data_create()
+        old,slot=ad.action,ad.action_slot
+        timeline=(context.scene.frame_start,context.scene.frame_end,context.scene.frame_current)
+        try:
+            if not old:
+                from .procedural import generate_motion
+                generate_motion(context.scene,rig,'WALK',duration=1,intensity=.7,loop=False)
+            result=bpy.ops.figden.bake_walk_path('EXEC_DEFAULT',facing='AUTO',obstacle=False,auto_stride=True,auto_lock=True)
+            if 'FINISHED' not in result:
+                raise ValueError('Path bake failed')
+            context.scene.frame_set(context.scene.frame_start)
+            return {'FINISHED'}
+        except Exception as exc:
+            ad.action=old
+            if old and slot: ad.action_slot=slot
+            context.scene.frame_start,context.scene.frame_end=timeline[:2]
+            context.scene.frame_set(timeline[2])
+            self.report({'ERROR'},str(exc))
+            return {'CANCELLED'}
+
+class FIGDEN_OT_edit_walk_path(bpy.types.Operator):
+    bl_idname='figden.edit_walk_path'
+    bl_label='Edit Path'
+    def execute(self,context):
+        s=context.scene.figden_settings
+        obj=s.navigation_curve
+        if not obj or context.mode!='OBJECT':
+            return {'CANCELLED'}
+        rig=find_armature(s.character or context.active_object)
+        if rig: s.character=rig
+        bpy.ops.object.select_all(action='DESELECT')
+        obj.select_set(True)
+        context.view_layer.objects.active=obj
+        bpy.ops.object.mode_set(mode='EDIT')
+        return {'FINISHED'}
+
+class FIGDEN_OT_remove_walk_travel(bpy.types.Operator):
+    bl_idname='figden.remove_walk_travel'
+    bl_label='Remove Path Travel'
+    bl_options={'REGISTER','UNDO'}
+    def execute(self,context):
+        from mathutils import Matrix
+        rig=find_armature(context.scene.figden_settings.character or context.active_object)
+        carrier=rig.parent if rig else None
+        if not carrier or not carrier.get('figden_navigation') or len(carrier.children)!=1:
+            self.report({'ERROR'},'Select a character with FIGDEN path travel')
+            return {'CANCELLED'}
+        if any(c.type=='IK' and 'FIGDEN' in c.name.upper() for b in rig.pose.bones for c in b.constraints):
+            self.report({'ERROR'},'Remove FIGDEN foot locks or IK before removing travel')
+            return {'CANCELLED'}
+        ad=rig.animation_data
+        tracks=[t for t in ad.nla_tracks if t.name=='FIGDEN Path Walk'] if ad else []
+        for t in tracks:
+            if len(t.strips)!=1 or ad.action:
+                self.report({'ERROR'},'Unexpected NLA edits; remove travel manually')
+                return {'CANCELLED'}
+        for t in tracks:
+            action,slot=t.strips[0].action,t.strips[0].action_slot
+            ad.nla_tracks.remove(t)
+            ad.action=action
+            ad.action_slot=slot
+        values=carrier.get('figden_original_matrix')
+        world=Matrix([values[i:i+4] for i in range(0,16,4)]) if values else rig.matrix_world.copy()
+        rig.parent=None
+        rig.matrix_world=world
+        bpy.data.objects.remove(carrier,do_unlink=True)
+        return {'FINISHED'}
+
 class FIGDEN_PT_navigation(bpy.types.Panel):
     bl_label = 'Motion Path & Navigation'
     bl_idname = 'FIGDEN_PT_navigation'
@@ -273,10 +371,14 @@ class FIGDEN_PT_navigation(bpy.types.Panel):
     def draw(self,context):
         s = context.scene.figden_settings
         col = self.layout.column(align=True)
-        col.operator('figden.create_walk_path')
+        col.operator('figden.create_walk_path',text='Create Path').open_path=True
+        col.operator('figden.edit_walk_path')
         for prop in ('navigation_curve','navigation_speed','navigation_loops','navigation_turn'):
             col.prop(s,prop)
-        col.label(text='Assign an in-place walk first')
+        col.operator('figden.follow_path_simple')
+        col.operator('screen.animation_play',text='Preview / Pause')
+        col.operator('figden.remove_walk_travel')
+        col.label(text='Advanced: existing Action')
         col.operator('figden.bake_walk_path')
         col.operator('figden.dynamic_foot_lock',text='Apply Calibrated Foot Locks')
         col.label(text='Selected mesh roles')
@@ -284,4 +386,4 @@ class FIGDEN_PT_navigation(bpy.types.Panel):
         col.operator('figden.tag_navigation_mesh',text='Mark Obstacle').role='OBSTACLE'
         col.operator('figden.tag_navigation_mesh',text='Clear Navigation Role').role='CLEAR'
 
-CLASSES = (FIGDEN_OT_create_walk_path,FIGDEN_OT_bake_walk_path,FIGDEN_OT_tag_navigation_mesh,FIGDEN_PT_navigation)
+CLASSES = (FIGDEN_OT_create_walk_path,FIGDEN_OT_bake_walk_path,FIGDEN_OT_tag_navigation_mesh,FIGDEN_OT_follow_path_simple,FIGDEN_OT_edit_walk_path,FIGDEN_OT_remove_walk_travel,FIGDEN_PT_navigation)
