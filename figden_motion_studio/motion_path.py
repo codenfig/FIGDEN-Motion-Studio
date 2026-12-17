@@ -111,7 +111,9 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                 return not any(hit(o,a+Vector((0,0,h/unit))+side*w/unit,direction,delta.length+self.clearance/unit) is not None
                     for o in obstacles for h in (.25,.8,1.4) for w in (-self.clearance,0,self.clearance))
             samples = []
-            for i in range(count+1):
+            i = -1
+            while i < count:
+                i += 1
                 pos,tan = path.sample(min(length,i*speed/fps))
                 pos,tan = Vector(pos),Vector(tan)
                 if self.terrain:
@@ -135,7 +137,8 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                             for width in (2,4,8):
                                 for sign in (-1,1):
                                     offset = side*sign*width*self.clearance/unit
-                                    ahead,_ = path.sample(min(length,i*speed/fps+width*self.clearance/unit*2))
+                                    resume = min(count,i+math.ceil(width*self.clearance/unit*2/speed*fps))
+                                    ahead,_ = path.sample(min(length,resume*speed/fps))
                                     target = Vector(ahead)
                                     candidate = [anchor,anchor+offset,target+offset,target]
                                     if all(clear_segment(a,b) for a,b in zip(candidate,candidate[1:])):
@@ -144,15 +147,18 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
                                 if route:
                                     break
                             if route:
-                                # A detour is a safe partial route; do not jump back
-                                # onto the original timeline after reconnecting.
+                                # Resume original path at the checked reconnect sample.
                                 steps = math.ceil(route.length/speed*fps)
                                 if len(samples)+steps <= 10001:
                                     for j in range(1,steps+1):
                                         p,t = route.sample(min(route.length,j*speed/fps))
                                         samples.append((Vector(p),Vector(t)))
+                                    i = resume
+                                    continue
                             break
                 samples.append((pos,tan))
+                if len(samples) >= 10001:
+                    break
             if len(samples)<2:
                 raise ValueError('Path blocked at start')
             count = len(samples)-1
