@@ -84,6 +84,80 @@ class FIGDEN_OT_pro_prepare_rigger(bpy.types.Operator):
         return {"FINISHED"}
 
 
+
+class FIGDEN_OT_pro_create_rigged_human(bpy.types.Operator):
+    bl_idname = "figden.pro_create_rigged_human"
+    bl_label = "Create Rigged Human (Experimental)"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        from .pro_rigger_adapter import inspect_rig
+        settings = getattr(context.scene, "rigger_quick", None)
+        ops = [available(ns, name) for ns, name in (
+            ("mpfb", "create_human"), ("mpfb", "add_standard_rig"),
+            ("rigger", "quick_rig_guess"), ("rigger", "quick_rig"))]
+        if context.mode != "OBJECT" or settings is None or any(op is None for op in ops):
+            self.report({"WARNING"}, "Enable MPFB2 and Rigger; use Object Mode")
+            return {"CANCELLED"}
+        if len(settings.limbs) or settings.armature is not None:
+            self.report({"WARNING"}, "Use a fresh scene with empty Rigger mapping")
+            return {"CANCELLED"}
+        if any(o.type in {"MESH", "ARMATURE"} for o in context.scene.objects):
+            self.report({"WARNING"}, "Experimental workflow requires a scene without meshes or armatures")
+            return {"CANCELLED"}
+        flags = dict(mode="PRESERVE", delete_source=False, bake=False, hide_base=False)
+        if any(not hasattr(settings, k) for k in flags):
+            self.report({"WARNING"}, "Unsupported Rigger settings")
+            return {"CANCELLED"}
+        before = {o.as_pointer() for o in bpy.data.objects}
+        previous = {k: getattr(settings, k) for k in flags}
+        stage = "human creation"
+        try:
+            def run(op):
+                if not op.poll() or "FINISHED" not in op("EXEC_DEFAULT"):
+                    raise RuntimeError("External operator did not finish")
+            run(ops[0])
+            human = context.active_object
+            if not human or human.type != "MESH" or human.as_pointer() in before:
+                raise RuntimeError("Expected a new human mesh")
+            stage = "standard skeleton"
+            run(ops[1])
+            source = find_armature(human)
+            if not source or source.as_pointer() in before:
+                raise RuntimeError("Expected a newly bound skeleton")
+            stage = "limb mapping"
+            settings.armature = source
+            run(ops[2])
+            if len(settings.limbs) != 6:
+                raise RuntimeError("Expected six mapped limbs")
+            for k, v in flags.items():
+                setattr(settings, k, v)
+            stage = "control rig generation"
+            run(ops[3])
+            stage = "control rig validation"
+            candidates = [o for o in context.scene.objects
+                          if o.as_pointer() not in before and o != source
+                          and inspect_rig(o) is not None]
+            if len(candidates) != 1 or find_armature(human) != source:
+                raise RuntimeError("Ambiguous control rig or changed mesh binding")
+            rig = candidates[0]
+            if not any(c.target == rig for b in source.pose.bones
+                       for c in b.constraints if hasattr(c, "target")):
+                raise RuntimeError("No source-to-control constraint link")
+            context.view_layer.objects.active = rig
+            rig.select_set(True)
+            # Do not enable generic FIGDEN animation against an unverified adapter.
+            self.report({"INFO"}, "Control rig created; review before animation")
+            return {"FINISHED"}
+        except Exception as exc:
+            self.report({"ERROR"}, f"{stage}: {exc}. Partial objects may remain; inspect or undo.")
+            # External operators may have changed data; preserve it for inspection/undo.
+            return {"FINISHED"} if any(o.as_pointer() not in before for o in bpy.data.objects) else {"CANCELLED"}
+        finally:
+            for k, v in previous.items():
+                setattr(settings, k, v)
+
+
 class FIGDEN_PT_pro_character(bpy.types.Panel):
     bl_idname = "FIGDEN_PT_pro_character"
     bl_label = "Character Studio"
@@ -96,8 +170,10 @@ class FIGDEN_PT_pro_character(bpy.types.Panel):
         self.layout.label(text="Then select the resulting rig or mesh")
         self.layout.operator("figden.pro_adopt_character")
         self.layout.operator("figden.validate_rig")
+        self.layout.operator("figden.pro_create_rigged_human")
+        self.layout.label(text="Use a fresh scene without meshes")
         self.layout.operator("figden.pro_create_human")
         self.layout.operator("figden.pro_prepare_rigger")
         self.layout.label(text="Review and run Quick Rig in Rigger")
 
-CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_PT_pro_character)
+CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_OT_pro_create_rigged_human, FIGDEN_PT_pro_character)
