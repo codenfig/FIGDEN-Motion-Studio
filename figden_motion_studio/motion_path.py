@@ -64,6 +64,9 @@ class FIGDEN_OT_bake_walk_path(bpy.types.Operator):
     def invoke(self,context,event):
         return context.window_manager.invoke_props_dialog(self)
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         scene = context.scene
         s = scene.figden_settings
         carrier = None
@@ -288,6 +291,9 @@ class FIGDEN_OT_follow_path_simple(bpy.types.Operator):
     bl_label = 'Make Character Follow Path'
     bl_options = {'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         rig=find_armature(s.character or context.active_object)
         if not rig or rig.parent or not s.navigation_curve:
@@ -334,6 +340,9 @@ class FIGDEN_OT_remove_walk_travel(bpy.types.Operator):
     bl_label='Remove Path Travel'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         from mathutils import Matrix
         rig=find_armature(context.scene.figden_settings.character or context.active_object)
         carrier=rig.parent if rig else None
