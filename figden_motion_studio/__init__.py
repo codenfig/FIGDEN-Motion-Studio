@@ -1,15 +1,15 @@
 """FIGDEN Motion Studio, Blender 4.5+ add-on."""
 bl_info = {
-    'name':'FIGDEN Motion Studio',
+    'name':'FIGDEN Motion Studio Pro',
     'author':'Michael Baltazar Chambi',
     'version':(1,0,0),
-    'warning':'Release candidate 8 — testing only',
+    'warning':'Pro V4.8.8 internal candidate — testing only',
     'blender':(4,5,0),
     'location':'3D View > Sidebar > FIGDEN',
     'description':'Character animation, choreography and music video production',
     'category':'Animation',
 }
-RELEASE_VERSION = '1.0.0-rc.8'
+RELEASE_VERSION = '4.8.8-rc.1'
 import bpy
 from bpy.props import PointerProperty, StringProperty, FloatProperty, BoolProperty, EnumProperty
 from bpy.types import Operator, Panel, PropertyGroup
