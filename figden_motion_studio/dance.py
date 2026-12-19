@@ -262,6 +262,8 @@ def dance_many(context,rigs,varied=False):
     s=scene.figden_settings
     if not 1<=len(rigs)<=12 or len(set(r.name for r in rigs))!=len(rigs):
         raise ValueError('Select 1–12 distinct armatures')
+    if scene.get('FIGDEN_VERSION')=='4.6' and any(r.name in {scene.get('FIGDEN_CONTROL_RIG'),'Human.rig'} for r in rigs):
+        raise ValueError('Anatomical group dance is not validated')
     validated=[validate_dancer(rig) for rig in rigs]
     timeline=(scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe,scene.sync_mode)
     old_settings=(s.motion,s.bpm,s.beat_phase)
@@ -320,6 +322,9 @@ class FIGDEN_OT_real_dance(bpy.types.Operator):
     bl_label='Generate Continuous Dance'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             action=dance(context)
             self.report({'INFO'},'Created '+action.name)
