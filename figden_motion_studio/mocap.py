@@ -68,6 +68,9 @@ class FIGDEN_OT_mocap_sequence(bpy.types.Operator):
     use_editor:bpy.props.BoolProperty(default=False,options={'HIDDEN'})
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         scene=context.scene
         s=scene.figden_settings
         created=[]
@@ -230,6 +233,9 @@ class FIGDEN_OT_mocap_clear(bpy.types.Operator):
     bl_label='Remove Generated Mocap Tracks'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             rig=rig_for(context)
             ad=rig.animation_data
