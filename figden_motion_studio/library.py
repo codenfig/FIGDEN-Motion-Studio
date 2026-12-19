@@ -68,6 +68,9 @@ class FIGDEN_OT_library_load(bpy.types.Operator):
     bl_label='Load Saved Motion'
     asset:bpy.props.StringProperty()
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         loaded=[]
         try:
             rig=rig_for(context)
