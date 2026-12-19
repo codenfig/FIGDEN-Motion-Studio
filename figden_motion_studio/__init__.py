@@ -414,6 +414,39 @@ class FIGDEN_OT_preview(Operator):
         self.report({'INFO'},'Solid shading and frame dropping enabled')
         return {'FINISHED'}
 
+class FIGDEN_OT_pro_action_manage(Operator):
+    bl_idname='figden.pro_action_manage'
+    bl_label='Manage Anatomical Action'
+    bl_options={'REGISTER','UNDO'}
+    operation: EnumProperty(items=[(x,x.title(),x.title()) for x in ('DUPLICATE','ASSIGN','DETACH')])
+
+    def execute(self,context):
+        from . import pro_actions
+        rig=context.active_object
+        scene=context.scene
+        try:
+            if rig is None or context.mode not in {'OBJECT','POSE'}:
+                raise ValueError('Select the anatomical control rig')
+            ad=pro_actions._animation(scene,rig)
+            if self.operation=='DUPLICATE':
+                action=pro_actions.duplicate_action(scene,rig)
+                scene.figden_settings.motion=action.name
+            elif self.operation=='ASSIGN':
+                action=bpy.data.actions.get(scene.figden_settings.motion)
+                if action is None or len(action.slots)!=1:
+                    raise ValueError('Select a single-slot Action')
+                previous=ad.action
+                pro_actions.assign_action(scene,rig,action,action.slots[0].handle)
+                if previous is not None:
+                    previous.use_fake_user=True
+            else:
+                pro_actions.detach_action(scene,rig)
+        except Exception as exc:
+            self.report({'WARNING'},str(exc))
+            return {'CANCELLED'}
+        self.report({'INFO'},'Anatomical Action operation completed')
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -453,11 +486,20 @@ class FIGDEN_PT_main(Panel):
         col.prop_search(s,'motion',bpy.data,'actions',text='Action')
         col.operator('figden.apply_action',icon='ACTION')
         col.operator('figden.refresh_actions',icon='FILE_REFRESH')
+        rig=context.active_object
+        if rig and rig.name==context.scene.get('FIGDEN_CONTROL_RIG'):
+            box=col.box()
+            box.label(text='Anatomical Action Management')
+            ad=rig.animation_data
+            box.label(text='Active: '+(ad.action.name if ad and ad.action else 'None'))
+            box.operator('figden.pro_action_manage',text='Duplicate Working Action').operation='DUPLICATE'
+            box.operator('figden.pro_action_manage',text='Assign Selected Action').operation='ASSIGN'
+            box.operator('figden.pro_action_manage',text='Detach Active Action').operation='DETACH'
         col.label(text=f'{len(bpy.data.actions)} actions loaded')
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES + PRO_CLASSES + PRO_CHARACTER_CLASSES + PRO_PHYSICS_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_OT_pro_action_manage,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES + PRO_CLASSES + PRO_CHARACTER_CLASSES + PRO_PHYSICS_CLASSES
 
 # Professional sidebar categories; preserve panel IDs and draw methods.
 PRO_PANEL_CATEGORIES = {
