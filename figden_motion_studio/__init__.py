@@ -355,6 +355,16 @@ class FIGDEN_OT_validate(Operator):
         if not rig:
             self.report({'WARNING'},'No armature found')
             return {'CANCELLED'}
+        if context.scene.get('FIGDEN_VERSION')=='4.6' and rig.name in {context.scene.get('FIGDEN_CONTROL_RIG'),'Human.rig'}:
+            from .pro_validation import validate_anatomical
+            try:
+                s.rig_result=validate_anatomical(context.scene,rig,s.source_mesh)
+            except ValueError as exc:
+                s.rig_result=str(exc)
+                self.report({'WARNING'},s.rig_result)
+                return {'CANCELLED'}
+            self.report({'INFO'},s.rig_result)
+            return {'FINISHED'}
         mesh=s.source_mesh
         deform={b.name for b in rig.data.bones if b.use_deform}
         if mesh and mesh.type=='MESH':
