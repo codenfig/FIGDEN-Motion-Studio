@@ -447,6 +447,59 @@ class FIGDEN_OT_pro_action_manage(Operator):
         self.report({'INFO'},'Anatomical Action operation completed')
         return {'FINISHED'}
 
+class FIGDEN_OT_pro_animation(Operator):
+    bl_idname='figden.pro_animation'
+    bl_label='Anatomical Animation Tools'
+    bl_options={'REGISTER','UNDO'}
+    operation: EnumProperty(items=[(x,x.title(),x.title()) for x in ('BAKE','CARRIER','REMOVE')])
+    start: bpy.props.IntProperty(name='Start frame',default=1,min=-100000,max=100000)
+    end: bpy.props.IntProperty(name='End frame',default=20,min=-100000,max=100000)
+    precision: EnumProperty(name='Sample interval',items=[('1','1 frame',''),('0.5','Half frame',''),('0.25','Quarter frame','')],default='0.25')
+
+    def invoke(self,context,event):
+        if self.operation=='REMOVE':
+            return self.execute(context)
+        self.start=context.scene.frame_start
+        self.end=context.scene.frame_end
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self,context):
+        from .pro_actions import _animation
+        from .pro_bake import bake_action
+        from .pro_root_motion import sample_root_motion
+        from .pro_motion_carrier import create_carrier,remove_carrier
+        rig=context.active_object
+        scene=context.scene
+        try:
+            if rig is None or context.mode not in {'OBJECT','POSE'}:
+                raise ValueError('Select the anatomical control rig')
+            _animation(scene,rig)
+            carriers=[o for o in scene.objects if o.get('figden_root_owner')==rig.name and o.get('figden_root_carrier')]
+            if self.operation=='REMOVE':
+                if len(carriers)!=1:
+                    raise ValueError('Expected exactly one root carrier')
+                remove_carrier(carriers[0])
+            else:
+                step=float(self.precision)
+                count=int((self.end-self.start)/step)+1
+                if not 2<=count<=10000:
+                    raise ValueError('Expected 2 to 10000 samples')
+                frames=[self.start+i*step for i in range(count)]
+                if self.operation=='BAKE':
+                    action=bake_action(scene,rig,frames)
+                    action.use_fake_user=True
+                    scene.figden_settings.motion=action.name
+                else:
+                    if carriers:
+                        raise ValueError('Remove existing root carrier first')
+                    carrier=create_carrier(context,sample_root_motion(context,rig,frames))
+                    carrier['figden_root_owner']=rig.name
+        except Exception as exc:
+            self.report({'WARNING'},str(exc))
+            return {'CANCELLED'}
+        self.report({'INFO'},'Anatomical animation operation completed')
+        return {'FINISHED'}
+
 class FIGDEN_PT_main(Panel):
     bl_label='FIGDEN Motion Studio'
     bl_idname='FIGDEN_PT_main'
@@ -495,11 +548,20 @@ class FIGDEN_PT_main(Panel):
             box.operator('figden.pro_action_manage',text='Duplicate Working Action').operation='DUPLICATE'
             box.operator('figden.pro_action_manage',text='Assign Selected Action').operation='ASSIGN'
             box.operator('figden.pro_action_manage',text='Detach Active Action').operation='DETACH'
+            box=col.box()
+            box.label(text='Dense Animation Baking')
+            box.operator('figden.pro_animation',text='Bake Independent Action').operation='BAKE'
+            box.label(text='Assign baked copy using Action Management')
+            box=col.box()
+            box.label(text='Independent Root Trajectory')
+            box.operator('figden.pro_animation',text='Create Root Carrier').operation='CARRIER'
+            box.operator('figden.pro_animation',text='Remove Root Carrier').operation='REMOVE'
+            box.label(text='Trajectory only; not attached to rig')
         col.label(text=f'{len(bpy.data.actions)} actions loaded')
 
 CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_OT_pro_action_manage,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES + PRO_CLASSES + PRO_CHARACTER_CLASSES + PRO_PHYSICS_CLASSES
+         FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_OT_pro_action_manage,FIGDEN_OT_pro_animation,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES + PRO_CLASSES + PRO_CHARACTER_CLASSES + PRO_PHYSICS_CLASSES
 
 # Professional sidebar categories; preserve panel IDs and draw methods.
 PRO_PANEL_CATEGORIES = {
