@@ -62,6 +62,9 @@ class FIGDEN_OT_retarget(bpy.types.Operator):
     bl_label='Bake Mapped Bone Rotations'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         scene=context.scene
         s=scene.figden_settings
         old_frame=scene.frame_current
