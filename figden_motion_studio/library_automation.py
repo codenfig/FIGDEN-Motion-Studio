@@ -46,6 +46,9 @@ class FIGDEN_OT_batch_fbx(bpy.types.Operator):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         scene=context.scene
         old=(s.retarget_source,s.retarget_mapping,scene.frame_start,scene.frame_end,scene.frame_current,scene.frame_subframe)
@@ -97,6 +100,9 @@ class FIGDEN_OT_correct_learned_feet(bpy.types.Operator):
     bl_idname='figden.correct_learned_feet'
     bl_label='Correct Learned Dance Foot Contact'
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             rig=rig_for(context)
             for side in ('L','R'):
