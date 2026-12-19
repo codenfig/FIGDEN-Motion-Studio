@@ -28,6 +28,9 @@ class FIGDEN_OT_dynamic_lock(bpy.types.Operator):
     bl_label='Generate Dynamic Foot Locks'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         scene=context.scene
         s=scene.figden_settings
         rig=None
@@ -144,6 +147,9 @@ class FIGDEN_OT_remove_dynamic_lock(bpy.types.Operator):
     bl_label='Remove Dynamic Foot Locks'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             remove(rig_for(context))
             return {'FINISHED'}
@@ -234,6 +240,9 @@ class FIGDEN_OT_bake_calibrated_feet(bpy.types.Operator):
     bl_label='Bake Calibrated Per-Foot Correction'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             bake_calibrated(context,rig_for(context))
             self.report({'INFO'},'Baked independent ankle correction to copied Action; inspect knees and foot roll')
