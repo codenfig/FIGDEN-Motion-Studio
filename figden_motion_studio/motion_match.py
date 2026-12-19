@@ -13,6 +13,9 @@ class FIGDEN_OT_library_choreography(bpy.types.Operator):
     bl_idname='figden.library_choreography'
     bl_label='Match Learned Dance to Song'
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         previous=rows(s)
         old_repeat=s.editor_repeat
