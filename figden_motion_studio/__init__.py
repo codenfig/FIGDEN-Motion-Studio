@@ -204,6 +204,22 @@ class FIGDEN_Settings(PropertyGroup):
     motion: StringProperty(name='Action',default='')
     rig_result: StringProperty(default='No character detected')
 
+def _legacy_anatomical_guard(context, operator):
+    """Conservative guard for unvalidated core mutation operators."""
+    scene=context.scene
+    if scene.get('FIGDEN_VERSION')!='4.6':
+        return False
+    settings=scene.figden_settings
+    names={scene.get('FIGDEN_CONTROL_RIG'),'Human.rig','Human'}
+    for obj in (context.active_object,settings.character,settings.source_mesh):
+        if obj is None:
+            continue
+        rig=find_armature(obj)
+        if obj.name in names or (rig and rig.name in names):
+            operator.report({'WARNING'},'Use anatomical tools; legacy mutation is not validated for this character')
+            return True
+    return False
+
 class FIGDEN_OT_detect(Operator):
     bl_idname='figden.detect_character'
     bl_label='Detect Humanoid Character'
@@ -226,6 +242,8 @@ class FIGDEN_OT_rig(Operator):
     bl_label='Create Basic Humanoid Rig'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         obj,existing=detect_character(context,s.character)
         if existing:
@@ -250,6 +268,8 @@ class FIGDEN_OT_bind(Operator):
     bl_label='Bind with Automatic Weights'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         obj,rig=detect_character(context,context.scene.figden_settings.character)
         if not rig:
             self.report({'ERROR'},'Create or select a rig first')
@@ -291,6 +311,8 @@ class FIGDEN_OT_key_pose(Operator):
     bl_label='Key Full Pose'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         rig=find_armature(context.scene.figden_settings.character or context.active_object)
         if not rig:
             self.report({'WARNING'},'Select a rig')
@@ -304,6 +326,8 @@ class FIGDEN_OT_action(Operator):
     bl_label='Apply Animation Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         rig=find_armature(s.character or context.active_object)
         if not rig or not assign_action(rig,s.motion):
@@ -348,6 +372,8 @@ class FIGDEN_OT_generate(Operator):
     bl_label='Generate Head Turn'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         rig=find_armature(s.character or context.active_object)
         if not rig:
@@ -367,6 +393,8 @@ class FIGDEN_OT_generate_motion(Operator):
     bl_label='Generate Motion'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         rig=find_armature(s.character or context.active_object)
         if not rig:
@@ -386,6 +414,8 @@ class FIGDEN_OT_sequence(Operator):
     bl_label='Generate All Motions'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         rig=find_armature(s.character or context.active_object)
         if not rig:
