@@ -22,6 +22,9 @@ class FIGDEN_OT_video_learn(bpy.types.Operator):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         action=None
         try:
             rig=rig_for(context)
@@ -107,6 +110,9 @@ class FIGDEN_OT_video_direct(bpy.types.Operator):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             rig_for(context)
             s=context.scene.figden_settings
@@ -141,6 +147,9 @@ class FIGDEN_OT_video_batch(bpy.types.Operator):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             self._rig=rig_for(context)
             self._scene=context.scene
