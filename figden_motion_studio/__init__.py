@@ -459,7 +459,46 @@ CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bi
          FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
          FIGDEN_OT_refresh,FIGDEN_OT_validate,FIGDEN_OT_generate,FIGDEN_OT_generate_motion,FIGDEN_OT_sequence,FIGDEN_OT_preview,FIGDEN_PT_main) + PRODUCTION_CLASSES + STAGE_CLASSES + AUDIO_CLASSES + ADVANCED_CLASSES + FACIAL_CLASSES + PERFORMANCE_CLASSES + RELEASE_CLASSES + CALIBRATION_CLASSES + RETARGET_CLASSES + LOCOMOTION_CLASSES + BEAT_CLASSES + DANCE_CLASSES + MOCAP_CLASSES + DELIVERY_CLASSES + EDITOR_CLASSES + STUDIO_CLASSES + CREATIVE_CLASSES + LIBRARY_CLASSES + VIDEO_CLASSES + MATCH_CLASSES + LEARNING_AUTO_CLASSES + BACKUP_CLASSES + NEURAL_CLASSES + AUTODANCE_CLASSES + RIG_COMPAT_CLASSES + DIRECTOR_CLASSES + EXPRESSIVE_CLASSES + CONTACT_ASSIST_CLASSES + WEBCAM_CLASSES + LIVE_CLASSES + FORMATION_CLASSES + NAVIGATION_CLASSES + PRO_CLASSES + PRO_CHARACTER_CLASSES + PRO_PHYSICS_CLASSES
 
+# Professional sidebar categories; preserve panel IDs and draw methods.
+PRO_PANEL_CATEGORIES = {
+    "FIGDEN_PT_pro_character": "FIGDEN | Character Studio",
+    "FIGDEN_PT_advanced": "FIGDEN | Rig & Physics",
+    "FIGDEN_PT_rig_compatibility": "FIGDEN | Rig & Physics",
+    "FIGDEN_PT_pro_physics": "FIGDEN | Rig & Physics",
+    "FIGDEN_PT_pending": "FIGDEN | Rig & Physics",
+    "FIGDEN_PT_main": "FIGDEN | Animation Studio",
+    "FIGDEN_PT_retarget": "FIGDEN | Animation Studio",
+    "FIGDEN_PT_release": "FIGDEN | Animation Studio",
+    "FIGDEN_PT_library": "FIGDEN | Animation Studio",
+    "FIGDEN_PT_locomotion": "FIGDEN | Animation Studio",
+    "FIGDEN_PT_style_models": "FIGDEN | AI Motion",
+    "FIGDEN_PT_autodance": "FIGDEN | AI Motion",
+    "FIGDEN_PT_expressive": "FIGDEN | AI Motion",
+    "FIGDEN_PT_audio": "FIGDEN | Mocap & Face",
+    "FIGDEN_PT_face": "FIGDEN | Mocap & Face",
+    "FIGDEN_PT_performance": "FIGDEN | Mocap & Face",
+    "FIGDEN_PT_mocap": "FIGDEN | Mocap & Face",
+    "FIGDEN_PT_webcam": "FIGDEN | Mocap & Face",
+    "FIGDEN_PT_production": "FIGDEN | Choreography",
+    "FIGDEN_PT_exact_beat": "FIGDEN | Choreography",
+    "FIGDEN_PT_real_dance": "FIGDEN | Choreography",
+    "FIGDEN_PT_editor": "FIGDEN | Choreography",
+    "FIGDEN_PT_formation": "FIGDEN | Choreography",
+    "FIGDEN_PT_navigation": "FIGDEN | Choreography",
+    "FIGDEN_PT_stage": "FIGDEN | Film Production",
+    "FIGDEN_PT_delivery": "FIGDEN | Film Production",
+    "FIGDEN_PT_studio": "FIGDEN | Film Production",
+    "FIGDEN_PT_creative": "FIGDEN | Film Production",
+    "FIGDEN_PT_director": "FIGDEN | Film Production",
+    "FIGDEN_PT_pro_home": "FIGDEN | Project & System",
+    "FIGDEN_PT_pro_dependencies": "FIGDEN | Project & System",
+}
+
 def register():
+    panels = [cls for cls in CLASSES if issubclass(cls, bpy.types.Panel)]
+    for cls in panels:
+        if cls.bl_idname in PRO_PANEL_CATEGORIES:
+            cls.bl_category = PRO_PANEL_CATEGORIES[cls.bl_idname]
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
