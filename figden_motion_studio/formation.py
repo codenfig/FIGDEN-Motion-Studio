@@ -98,6 +98,9 @@ class FIGDEN_OT_group_formation(bpy.types.Operator):
     bl_label='Arrange Group Formation'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             s=context.scene.figden_settings
             spacing=arrange(context,selected_rigs(context),s.formation_style,s.formation_gap)
