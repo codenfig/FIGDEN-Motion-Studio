@@ -194,6 +194,9 @@ class FIGDEN_OT_visemes(bpy.types.Operator):
     bl_label='Generate Timed Viseme Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             cues=timed_cues(bpy.path.abspath(s.phoneme_path))
@@ -212,6 +215,9 @@ class FIGDEN_OT_expression(bpy.types.Operator):
     bl_label='Generate Expression Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             start=context.scene.frame_current
@@ -230,6 +236,9 @@ class FIGDEN_OT_blink(bpy.types.Operator):
     bl_label='Generate Blink Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             fps=context.scene.render.fps/context.scene.render.fps_base
@@ -252,6 +261,9 @@ class FIGDEN_OT_gaze(bpy.types.Operator):
     bl_label='Generate Eye Gaze Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             rig=find_armature(s.character or context.active_object)
@@ -338,6 +350,9 @@ class FIGDEN_OT_face_layer(bpy.types.Operator):
     bl_label='Layer Selected Facial Shape-Key Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             keys=face(context)
@@ -378,6 +393,9 @@ class FIGDEN_OT_preview_viseme(bpy.types.Operator):
     bl_label='Create Viseme Preview Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         try:
             start=context.scene.frame_current
