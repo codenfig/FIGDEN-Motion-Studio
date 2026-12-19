@@ -215,6 +215,9 @@ class FIGDEN_OT_neural_synthesis(bpy.types.Operator):
     bl_idname='figden.neural_synthesis'
     bl_label='Experimental Neural Dance Synthesis'
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             s=context.scene.figden_settings; rig=rig_for(context)
             synthesize(context,rig,s,fit_model(rig,s))
@@ -242,6 +245,9 @@ class FIGDEN_OT_generate_style_model(bpy.types.Operator):
     bl_label='Generate from Saved Model'
     model_id:bpy.props.StringProperty()
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             from .library import directory
             s=context.scene.figden_settings
