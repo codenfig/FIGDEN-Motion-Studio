@@ -85,9 +85,9 @@ assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
 assert not duplicates
 assert not unresolved
 assert all(r["runtime_id_present"] for r in operators)
-assert len(panels)==31 and len(operators)==117 and len(groups)==2
+assert len(panels)==31 and len(operators)==118 and len(groups)==2
 categories=collections.Counter(r["category"] for r in panels)
-assert len(categories)==8 and all(k.startswith("FIGDEN | ") for k in categories)
+assert categories=={"FIGDEN | Character Studio":1,"FIGDEN | Rig & Physics":4,"FIGDEN | Animation Studio":5,"FIGDEN | AI Motion":3,"FIGDEN | Mocap & Face":5,"FIGDEN | Choreography":6,"FIGDEN | Film Production":5,"FIGDEN | Project & System":2}
 print("CATEGORY COUNTS",dict(categories))
 from figden_motion_studio.pro_validation import validate_anatomical
 human=scene.objects["Human"]
