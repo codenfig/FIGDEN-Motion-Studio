@@ -463,7 +463,7 @@ CLASSES=(FIGDEN_Clip,FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bi
 PRO_PANEL_CATEGORIES = {
     "FIGDEN_PT_pro_character": "FIGDEN | Character Studio",
     "FIGDEN_PT_advanced": "FIGDEN | Rig & Physics",
-    "FIGDEN_PT_rig_compatibility": "FIGDEN | Rig & Physics",
+    "FIGDEN_PT_universal_rig": "FIGDEN | Rig & Physics",
     "FIGDEN_PT_pro_physics": "FIGDEN | Rig & Physics",
     "FIGDEN_PT_pending": "FIGDEN | Rig & Physics",
     "FIGDEN_PT_main": "FIGDEN | Animation Studio",
@@ -496,9 +496,13 @@ PRO_PANEL_CATEGORIES = {
 
 def register():
     panels = [cls for cls in CLASSES if issubclass(cls, bpy.types.Panel)]
+    panel_ids = {cls.bl_idname for cls in panels}
+    missing = panel_ids - PRO_PANEL_CATEGORIES.keys()
+    stale = PRO_PANEL_CATEGORIES.keys() - panel_ids
+    if missing or stale:
+        raise RuntimeError(f"FIGDEN panel mapping mismatch: missing={sorted(missing)}, stale={sorted(stale)}")
     for cls in panels:
-        if cls.bl_idname in PRO_PANEL_CATEGORIES:
-            cls.bl_category = PRO_PANEL_CATEGORIES[cls.bl_idname]
+        cls.bl_category = PRO_PANEL_CATEGORIES[cls.bl_idname]
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
