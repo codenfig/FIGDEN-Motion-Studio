@@ -18,6 +18,9 @@ class FIGDEN_OT_autodance(bpy.types.Operator):
     bl_label='Generate AutoDance'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         s=context.scene.figden_settings
         old=(s.dance_music,s.beat_analyze_audio,s.library_category,s.dance_style)
         try:
