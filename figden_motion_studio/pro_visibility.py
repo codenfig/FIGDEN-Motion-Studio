@@ -40,7 +40,7 @@ def apply_preset(scene,rig,preset):
         for c in cols: c.is_visible=visibility[c.name]
         raise
     return visibility
-def restore_native(scene,rig,visibility):
+def validate_partition(scene,rig,visibility):
     if scene.get("FIGDEN_CONTROL_RIG")!=rig.name or scene.get("FIGDEN_VERSION")!="4.6" or rig.type!="ARMATURE" or rig.mode=="EDIT" or rig.data.users!=1:
         raise ValueError("Unexpected rig")
     cols=rig.data.collections
@@ -52,8 +52,23 @@ def restore_native(scene,rig,visibility):
         bones=list(cols["FIGDEN "+k].bones)
         if len(bones)!=n or any(classify(b.name)!=k or len(b.collections)!=1 for b in bones):
             raise ValueError("Unexpected partition membership")
+    return cols
+
+def restore_native(scene,rig,visibility):
+    cols=validate_partition(scene,rig,visibility)
     for k in GROUPS:
         c=cols["FIGDEN "+k]
         for b in list(c.bones): cols["Extra"].assign(b)
         cols.remove(c)
     for c in cols: c.is_visible=visibility[c.name]
+
+
+def switch_preset(scene,rig,preset,saved):
+    if preset not in PRESETS: raise ValueError("Unknown visibility preset")
+    cols=validate_partition(scene,rig,saved)
+    before={c.name:c.is_visible for c in cols}
+    try:
+        for c in cols: c.is_visible=c.name in PRESETS[preset]
+    except Exception:
+        for c in cols: c.is_visible=before[c.name]
+        raise
