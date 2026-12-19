@@ -1,5 +1,5 @@
 """Run with factory startup and isolated user scripts; never saves."""
-import bpy, addon_utils, os, sys
+import bpy, addon_utils, os, sys, shutil
 from pathlib import Path
 archive=Path(os.environ["FIGDEN_PACKAGE"]).resolve()
 profile=Path(os.environ["BLENDER_USER_SCRIPTS"]).resolve()
@@ -16,6 +16,12 @@ for name in ("pro_snap","pro_visibility","pro_action_manage","pro_animation","va
 print("ISOLATED PACKAGE REGISTER PASS")
 assert bpy.ops.preferences.addon_disable(module="figden_motion_studio")=={"FINISHED"}
 assert not addon_utils.check("figden_motion_studio")[1]
-assert bpy.ops.preferences.addon_remove(module="figden_motion_studio")=={"FINISHED"}
+# Blender 4.5 addon_remove calls context.area.tag_redraw in background.
+installed=profile/"addons"/"figden_motion_studio"
+assert installed.resolve()==Path(addon.__file__).resolve().parent
+assert installed.is_dir() and not installed.is_symlink()
+shutil.rmtree(installed)
+addon_utils.modules(refresh=True)
+assert not any(m.__name__=="figden_motion_studio" for m in addon_utils.modules())
 assert not (profile/"addons"/"figden_motion_studio").exists()
-print("ISOLATED PACKAGE REMOVE PASS")
+print("ISOLATED PACKAGE FILESYSTEM REMOVE PASS (headless)")
