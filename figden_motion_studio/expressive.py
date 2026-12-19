@@ -195,6 +195,9 @@ class FIGDEN_OT_motion_prompt(bpy.types.Operator):
     bl_label='Compose Motion from Prompt'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             action,cues=compose_prompt(context)
             report_text(context.scene,'Motion Prompt Plan',[f"{c['start']:.2f}–{c['end']:.2f}s: {c['preset']} (weight {c['weight']:.2f})" for c in cues])
@@ -222,6 +225,9 @@ class FIGDEN_OT_emotion_gestures(bpy.types.Operator):
     bl_label='Add Expressive Gestures (Copy Action)'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             action,n=overlay_gestures(context,rig_for(context),cues_for(context,context.scene.figden_settings.emotion_use_lyrics))
             self.report({'INFO'},f'{n} cue intervals baked; original Action retained')
@@ -234,6 +240,9 @@ class FIGDEN_OT_emotion_face(bpy.types.Operator):
     bl_label='Create Facial Emotion Action'
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
+        from . import _legacy_anatomical_guard
+        if _legacy_anatomical_guard(context,self):
+            return {'CANCELLED'}
         try:
             act,missing=emotion_face(context,cues_for(context,context.scene.figden_settings.emotion_use_lyrics))
             self.report({'WARNING'} if missing else {'INFO'},'Created '+act.name+'; layer separately'+('; missing: '+', '.join(missing) if missing else ''))
