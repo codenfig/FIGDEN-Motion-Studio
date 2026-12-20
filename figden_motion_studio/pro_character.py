@@ -163,17 +163,8 @@ class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
     """Create an independent project from the validated local anatomical template."""
     bl_idname = "figden.pro_create_anatomical"
     bl_label = "Create Professional Anatomical Human"
-    filepath: bpy.props.StringProperty(name="Validated template", subtype="FILE_PATH")
-
     def invoke(self, context, event):
-        from pathlib import Path
-        self.filepath = str(Path.home() / "Documents/Blenders/FIGDEN-Pro-Human-V4.6-Absolute-Advanced.blend")
-        return context.window_manager.invoke_props_dialog(self, width=560)
-
-    def draw(self, context):
-        self.layout.prop(self, "filepath")
-        self.layout.label(text="Creates a separate project copy and opens it.")
-        self.layout.label(text="Save your current work before continuing.")
+        return context.window_manager.invoke_confirm(self, event)
 
     def execute(self, context):
         import hashlib
@@ -182,8 +173,10 @@ class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
         if bpy.data.is_dirty:
             self.report({"WARNING"}, "Save your current project before creating a new character project")
             return {"CANCELLED"}
-        source = Path(bpy.path.abspath(self.filepath)).expanduser()
+        source = Path(__file__).resolve().parent / "assets/characters/Professional_Human.blend"
         try:
+            if not source.is_file():
+                raise ValueError("Bundled anatomical asset missing; install the complete asset preview package")
             data = source.read_bytes()
             if hashlib.sha256(data).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
                 raise ValueError("Template does not match the validated V4.6 fixture")
