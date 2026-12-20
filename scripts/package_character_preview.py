@@ -17,7 +17,7 @@ def build(template, license_path):
         b"GNU GENERAL PUBLIC LICENSE", b"Version 3, 29 June 2007",
         b"END OF TERMS AND CONDITIONS")):
         raise ValueError("Supply complete GPLv3 license text from GNU")
-    out = ROOT / "dist/FIGDEN-Motion-Studio-Pro-V4.8.9c-asset-preview.zip"
+    out = ROOT / "dist/FIGDEN-Motion-Studio-Pro-V4.8.9d-asset-preview.zip"
     out.parent.mkdir(exist_ok=True)
     prefix = "figden_motion_studio/"
     files = {}
