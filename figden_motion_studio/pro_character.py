@@ -169,6 +169,61 @@ class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
         return append_anatomical(self, context)
 
 
+def present_anatomical(context, rig, human, native):
+    """Presentation only: do not modify rest transforms, weights or drivers."""
+    from mathutils import Vector, Quaternion
+    import math
+    skin = (0.32, 0.15, 0.075, 1.0)
+    human.color = skin
+    # The pinned asset may have empty material slots; fill only empty slots.
+    if not human.data.materials or any(m is None for m in human.data.materials):
+        material = bpy.data.materials.new("FIGDEN Skin")
+        material.diffuse_color = skin
+        material.use_nodes = True
+        shader = material.node_tree.nodes.get("Principled BSDF")
+        shader.inputs["Base Color"].default_value = skin
+        shader.inputs["Roughness"].default_value = 0.55
+        if not human.data.materials:
+            human.data.materials.append(material)
+        else:
+            for i, existing in enumerate(human.data.materials):
+                if existing is None:
+                    human.data.materials[i] = material
+    native.hide_set(True)
+    rig.show_in_front = True
+    rig.hide_set(False)
+    from .pro_visibility import BODY
+    for collection in rig.data.collections:
+        collection.is_visible = collection.name in BODY
+    for bone in rig.data.bones:
+        name = bone.name.lower()
+        rgb = ((0.15, 0.45, 0.95) if name.endswith(".l") else
+               (0.9, 0.12, 0.12) if name.endswith(".r") else
+               (0.95, 0.65, 0.12))
+        bone.color.palette = "CUSTOM"
+        bone.color.custom.normal = rgb
+        bone.color.custom.select = tuple(min(1.0, c * 0.6 + 0.4) for c in rgb)
+        bone.color.custom.active = (1.0, 0.9, 0.5)
+        bone.select = False
+    context.view_layer.update()
+    # Background creation remains in Object Mode for scripting.
+    if context.area is None or context.area.type != "VIEW_3D":
+        return
+    space = context.space_data
+    region = space.region_3d
+    points = [human.matrix_world @ Vector(p) for p in human.bound_box]
+    low = Vector(tuple(min(p[i] for p in points) for i in range(3)))
+    high = Vector(tuple(max(p[i] for p in points) for i in range(3)))
+    space.shading.type = "SOLID"
+    space.shading.color_type = "OBJECT"
+    region.view_rotation = Quaternion((1, 0, 0), math.pi / 2)
+    region.view_perspective = "ORTHO"
+    region.view_location = (low + high) / 2
+    region.view_distance = max((high - low).length * 1.4, 0.1)
+    if bpy.ops.object.mode_set.poll():
+        bpy.ops.object.mode_set(mode="POSE")
+
+
 def append_anatomical(self, context):
     import hashlib
     from pathlib import Path
@@ -221,6 +276,10 @@ def append_anatomical(self, context):
         rig.select_set(True)
         context.view_layer.objects.active = rig
         bpy.data.scenes.remove(template)
+        try:
+            present_anatomical(context, rig, human, scene.objects["Human.rig"])
+        except Exception as exc:
+            self.report({"WARNING"}, "Character created; presentation incomplete: " + str(exc))
         self.report({"INFO"}, result)
         return {"FINISHED"}
     except Exception as exc:
