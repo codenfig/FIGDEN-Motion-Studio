@@ -160,33 +160,79 @@ class FIGDEN_OT_pro_create_rigged_human(bpy.types.Operator):
 
 
 class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
-    """Create an independent project from the validated local anatomical template."""
+    """Append the pinned anatomical character into the current project."""
     bl_idname = "figden.pro_create_anatomical"
     bl_label = "Create Professional Anatomical Human"
-    def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event)
+    bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         import hashlib
-        import tempfile
         from pathlib import Path
-        if bpy.data.is_dirty:
-            self.report({"WARNING"}, "Save your current project before creating a new character project")
+        from .pro_validation import validate_anatomical
+        scene = context.scene
+        if context.mode != "OBJECT" or any(k.startswith("FIGDEN_") for k in scene.keys()):
+            self.report({"WARNING"}, "Use Object Mode in a scene without existing anatomical metadata")
             return {"CANCELLED"}
         source = Path(__file__).resolve().parent / "assets/characters/Professional_Human.blend"
+        before = set(bpy.data.objects)
+        before_scenes = set(bpy.data.scenes)
+        before_collections = set(bpy.data.collections)
+        selected = list(context.selected_objects)
+        active = context.view_layer.objects.active
+        settings = scene.figden_settings
+        old_settings = (settings.character, settings.source_mesh, settings.rig_result)
+        added_keys = []
         try:
-            if not source.is_file():
-                raise ValueError("Bundled anatomical asset missing; install the complete asset preview package")
-            data = source.read_bytes()
-            if hashlib.sha256(data).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
-                raise ValueError("Template does not match the validated V4.6 fixture")
-            folder = Path.home() / "Documents" / "Blenders" / "FIGDEN-Characters"
-            folder.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=folder, prefix="FIGDEN-Human-", suffix=".blend", delete=False) as target:
-                target.write(data)
-                destination = target.name
-            return bpy.ops.wm.open_mainfile(filepath=destination, load_ui=False, use_scripts=False)
-        except (OSError, ValueError, RuntimeError) as exc:
+            if hashlib.sha256(source.read_bytes()).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
+                raise ValueError("Bundled anatomical asset checksum mismatch")
+            with bpy.data.libraries.load(str(source), link=False) as (src, dst):
+                if len(src.scenes) != 1:
+                    raise ValueError("Expected one template scene")
+                collisions = set(src.objects).intersection(bpy.data.objects.keys())
+                if collisions:
+                    raise ValueError("Template object name collision: " + ", ".join(sorted(collisions)))
+                dst.scenes = list(src.scenes)
+            template = dst.scenes[0]
+            if template is None:
+                raise ValueError("Template scene failed to load")
+            rig = template.objects.get(template.get("FIGDEN_CONTROL_RIG", ""))
+            human = template.objects.get("Human")
+            validate_anatomical(template, rig, human)
+            for child in list(template.collection.children):
+                scene.collection.children.link(child)
+            for obj in list(template.collection.objects):
+                scene.collection.objects.link(obj)
+            for key in template.keys():
+                if key.startswith("FIGDEN_"):
+                    scene[key] = template[key]
+                    added_keys.append(key)
+            result = validate_anatomical(scene, rig, human)
+            settings.character = rig
+            settings.source_mesh = human
+            settings.rig_result = result
+            context.view_layer.update()
+            for obj in context.selected_objects:
+                obj.select_set(False)
+            rig.hide_set(False)
+            rig.select_set(True)
+            context.view_layer.objects.active = rig
+            bpy.data.scenes.remove(template)
+            self.report({"INFO"}, result)
+            return {"FINISHED"}
+        except Exception as exc:
+            settings.character, settings.source_mesh, settings.rig_result = old_settings
+            for key in added_keys:
+                del scene[key]
+            for item in list(set(bpy.data.scenes) - before_scenes):
+                bpy.data.scenes.remove(item)
+            for obj in list(set(bpy.data.objects) - before):
+                bpy.data.objects.remove(obj, do_unlink=True)
+            for item in list(set(bpy.data.collections) - before_collections):
+                bpy.data.collections.remove(item)
+            context.view_layer.update()
+            for obj in selected:
+                obj.select_set(True)
+            context.view_layer.objects.active = active
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
 
