@@ -323,10 +323,12 @@ class FIGDEN_OT_real_dance(bpy.types.Operator):
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         from . import _legacy_anatomical_guard
-        if _legacy_anatomical_guard(context,self):
+        from .pro_dance import target, generate
+        anatomical = target(context)
+        if anatomical is None and _legacy_anatomical_guard(context,self):
             return {'CANCELLED'}
         try:
-            action=dance(context)
+            action=generate(context,anatomical) if anatomical else dance(context)
             self.report({'INFO'},'Created '+action.name)
             return {'FINISHED'}
         except Exception as exc:
