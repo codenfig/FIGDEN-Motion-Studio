@@ -158,6 +158,46 @@ class FIGDEN_OT_pro_create_rigged_human(bpy.types.Operator):
                 setattr(settings, k, v)
 
 
+
+class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
+    """Create an independent project from the validated local anatomical template."""
+    bl_idname = "figden.pro_create_anatomical"
+    bl_label = "Create Professional Anatomical Human"
+    filepath: bpy.props.StringProperty(name="Validated template", subtype="FILE_PATH")
+
+    def invoke(self, context, event):
+        from pathlib import Path
+        self.filepath = str(Path.home() / "Documents/Blenders/FIGDEN-Pro-Human-V4.6-Absolute-Advanced.blend")
+        return context.window_manager.invoke_props_dialog(self, width=560)
+
+    def draw(self, context):
+        self.layout.prop(self, "filepath")
+        self.layout.label(text="Creates a separate project copy and opens it.")
+        self.layout.label(text="Save your current work before continuing.")
+
+    def execute(self, context):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        if bpy.data.is_dirty:
+            self.report({"WARNING"}, "Save your current project before creating a new character project")
+            return {"CANCELLED"}
+        source = Path(bpy.path.abspath(self.filepath)).expanduser()
+        try:
+            data = source.read_bytes()
+            if hashlib.sha256(data).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
+                raise ValueError("Template does not match the validated V4.6 fixture")
+            folder = Path.home() / "Documents" / "Blenders" / "FIGDEN-Characters"
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=folder, prefix="FIGDEN-Human-", suffix=".blend", delete=False) as target:
+                target.write(data)
+                destination = target.name
+            return bpy.ops.wm.open_mainfile(filepath=destination, load_ui=False, use_scripts=False)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+
+
 class FIGDEN_PT_pro_character(bpy.types.Panel):
     bl_idname = "FIGDEN_PT_pro_character"
     bl_label = "Character Studio"
@@ -170,10 +210,11 @@ class FIGDEN_PT_pro_character(bpy.types.Panel):
         self.layout.label(text="Then select the resulting rig or mesh")
         self.layout.operator("figden.pro_adopt_character")
         self.layout.operator("figden.validate_rig")
+        self.layout.operator("figden.pro_create_anatomical")
         self.layout.operator("figden.pro_create_rigged_human")
         self.layout.label(text="Use a fresh scene without meshes")
         self.layout.operator("figden.pro_create_human")
         self.layout.operator("figden.pro_prepare_rigger")
         self.layout.label(text="Review and run Quick Rig in Rigger")
 
-CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_OT_pro_create_rigged_human, FIGDEN_PT_pro_character)
+CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_OT_pro_create_rigged_human, FIGDEN_OT_pro_create_anatomical, FIGDEN_PT_pro_character)
