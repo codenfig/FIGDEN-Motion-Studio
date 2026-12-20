@@ -15,7 +15,7 @@ def build(template):
     expected = "02bab0aef2d095a60d4653a94c3c97f3a8bae73d629e2d30684a908c4a3db879"
     if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
         raise ValueError("Unexpected baseline archive")
-    out = ROOT / "dist/FIGDEN-Motion-Studio-Pro-V4.8.9-asset-preview.zip"
+    out = ROOT / "dist/FIGDEN-Motion-Studio-Pro-V4.8.9c-asset-preview.zip"
     with zipfile.ZipFile(base) as z:
         files = {n: z.read(n) for n in z.namelist()}
     prefix = "figden_motion_studio/"
