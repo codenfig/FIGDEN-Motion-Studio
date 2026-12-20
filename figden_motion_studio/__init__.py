@@ -638,15 +638,51 @@ PRO_PANEL_CATEGORIES = {
     "FIGDEN_PT_pro_dependencies": "FIGDEN | Project & System",
 }
 
+# One sidebar tab, with eight collapsible studio sections.
+PRO_STUDIO_GROUPS = (
+    ("Character Studio", "Character Studio"),
+    ("Rig & Physics", "Rig & Physics Studio"),
+    ("Animation Studio", "Animation Studio"),
+    ("AI Motion", "AI Motion Studio"),
+    ("Mocap & Face", "Mocap & Facial Studio"),
+    ("Choreography", "Choreography Studio"),
+    ("Film Production", "Film Production"),
+    ("Project & System", "Project & System"),
+)
+
+def _studio_draw(self, context):
+    pass
+
+def _studio_panel(index, label):
+    ident = "FIGDEN_PT_studio_section_" + str(index)
+    return type(ident, (bpy.types.Panel,), {
+        "__module__": __name__,
+        "bl_idname": ident,
+        "bl_label": label,
+        "bl_space_type": "VIEW_3D",
+        "bl_region_type": "UI",
+        "bl_category": "FIGDEN",
+        "bl_order": index,
+        "bl_options": set() if index == 0 else {"DEFAULT_CLOSED"},
+        "draw": _studio_draw,
+    })
+
+PRO_STUDIO_PANELS = tuple(_studio_panel(i, label)
+                          for i, (_, label) in enumerate(PRO_STUDIO_GROUPS))
+PRO_STUDIO_PARENTS = {"FIGDEN | " + key: panel.bl_idname
+                      for (key, _), panel in zip(PRO_STUDIO_GROUPS, PRO_STUDIO_PANELS)}
+CLASSES = PRO_STUDIO_PANELS + CLASSES
+
 def register():
-    panels = [cls for cls in CLASSES if issubclass(cls, bpy.types.Panel)]
+    panels = [cls for cls in CLASSES if issubclass(cls, bpy.types.Panel) and cls not in PRO_STUDIO_PANELS]
     panel_ids = {cls.bl_idname for cls in panels}
     missing = panel_ids - PRO_PANEL_CATEGORIES.keys()
     stale = PRO_PANEL_CATEGORIES.keys() - panel_ids
     if missing or stale:
         raise RuntimeError(f"FIGDEN panel mapping mismatch: missing={sorted(missing)}, stale={sorted(stale)}")
     for cls in panels:
-        cls.bl_category = PRO_PANEL_CATEGORIES[cls.bl_idname]
+        cls.bl_category = "FIGDEN"
+        cls.bl_parent_id = PRO_STUDIO_PARENTS[PRO_PANEL_CATEGORIES[cls.bl_idname]]
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
