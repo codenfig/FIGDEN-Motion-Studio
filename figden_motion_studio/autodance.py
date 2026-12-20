@@ -19,15 +19,19 @@ class FIGDEN_OT_autodance(bpy.types.Operator):
     bl_options={'REGISTER','UNDO'}
     def execute(self,context):
         from . import _legacy_anatomical_guard
-        if _legacy_anatomical_guard(context,self):
+        from .pro_dance import target, generate
+        anatomical = target(context)
+        if anatomical is None and _legacy_anatomical_guard(context,self):
             return {'CANCELLED'}
         s=context.scene.figden_settings
         old=(s.dance_music,s.beat_analyze_audio,s.library_category,s.dance_style)
         try:
-            rig=rig_for(context)
+            rig=anatomical or rig_for(context)
+            if anatomical and s.autodance_source=='LEARNED':
+                raise ValueError('Anatomical learned choreography is not validated; select Procedural or Auto')
             if not os.path.isfile(bpy.path.abspath(s.audio_path)):
                 raise ValueError('Select an existing soundtrack')
-            candidates=[m for m in entries() if m['category'].casefold()==s.library_category.casefold() and m['seconds']>=.5 and 30<=m['bpm']<=300 and compatible(rig,m)]
+            candidates=[] if anatomical else [m for m in entries() if m['category'].casefold()==s.library_category.casefold() and m['seconds']>=.5 and 30<=m['bpm']<=300 and compatible(rig,m)]
             learned=s.autodance_source=='LEARNED' or (s.autodance_source=='AUTO' and bool(candidates))
             if learned and not candidates:
                 raise ValueError('No learned motions in selected category')
@@ -39,9 +43,13 @@ class FIGDEN_OT_autodance(bpy.types.Operator):
             s.dance_music=True
             s.beat_analyze_audio=True
             op=bpy.ops.figden.library_choreography if learned else bpy.ops.figden.real_dance
-            if 'FINISHED' not in op():
+            if anatomical:
+                generate(context,anatomical)
+            elif 'FINISHED' not in op():
                 raise ValueError('AutoDance generation failed; inspect preceding error')
-            if s.autodance_foot_lock:
+            if anatomical and s.autodance_foot_lock:
+                self.report({'WARNING'},'Native dance generated; anatomical foot locking is not yet validated')
+            elif s.autodance_foot_lock:
                 try:
                     if 'FINISHED' not in bpy.ops.figden.dynamic_foot_lock():
                         self.report({'WARNING'},'Dance generated; foot correction unavailable')
