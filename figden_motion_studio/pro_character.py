@@ -85,9 +85,9 @@ class FIGDEN_OT_pro_prepare_rigger(bpy.types.Operator):
 
 
 
-class FIGDEN_OT_pro_create_rigged_human(bpy.types.Operator):
-    bl_idname = "figden.pro_create_rigged_human"
-    bl_label = "Create Rigged Human (Experimental)"
+class FIGDEN_OT_pro_create_external_rigged_human(bpy.types.Operator):
+    bl_idname = "figden.pro_create_external_rigged_human"
+    bl_label = "Create Rigged Human with MPFB2 and Rigger"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -166,75 +166,90 @@ class FIGDEN_OT_pro_create_anatomical(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        import hashlib
-        from pathlib import Path
-        from .pro_validation import validate_anatomical
-        scene = context.scene
-        if context.mode != "OBJECT" or any(k.startswith("FIGDEN_") for k in scene.keys()):
-            self.report({"WARNING"}, "Use Object Mode in a scene without existing anatomical metadata")
-            return {"CANCELLED"}
-        source = Path(__file__).resolve().parent / "assets/characters/Professional_Human.blend"
-        before = set(bpy.data.objects)
-        before_scenes = set(bpy.data.scenes)
-        before_collections = set(bpy.data.collections)
-        selected = list(context.selected_objects)
-        active = context.view_layer.objects.active
-        settings = scene.figden_settings
-        old_settings = (settings.character, settings.source_mesh, settings.rig_result)
-        added_keys = []
-        try:
-            if hashlib.sha256(source.read_bytes()).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
-                raise ValueError("Bundled anatomical asset checksum mismatch")
-            with bpy.data.libraries.load(str(source), link=False) as (src, dst):
-                if len(src.scenes) != 1:
-                    raise ValueError("Expected one template scene")
-                collisions = set(src.objects).intersection(bpy.data.objects.keys())
-                if collisions:
-                    raise ValueError("Template object name collision: " + ", ".join(sorted(collisions)))
-                dst.scenes = list(src.scenes)
-            template = dst.scenes[0]
-            if template is None:
-                raise ValueError("Template scene failed to load")
-            rig = template.objects.get(template.get("FIGDEN_CONTROL_RIG", ""))
-            human = template.objects.get("Human")
-            validate_anatomical(template, rig, human)
-            for child in list(template.collection.children):
-                scene.collection.children.link(child)
-            for obj in list(template.collection.objects):
-                scene.collection.objects.link(obj)
-            for key in template.keys():
-                if key.startswith("FIGDEN_"):
-                    scene[key] = template[key]
-                    added_keys.append(key)
-            result = validate_anatomical(scene, rig, human)
-            settings.character = rig
-            settings.source_mesh = human
-            settings.rig_result = result
-            context.view_layer.update()
-            for obj in context.selected_objects:
-                obj.select_set(False)
-            rig.hide_set(False)
-            rig.select_set(True)
-            context.view_layer.objects.active = rig
-            bpy.data.scenes.remove(template)
-            self.report({"INFO"}, result)
-            return {"FINISHED"}
-        except Exception as exc:
-            settings.character, settings.source_mesh, settings.rig_result = old_settings
-            for key in added_keys:
-                del scene[key]
-            for item in list(set(bpy.data.scenes) - before_scenes):
-                bpy.data.scenes.remove(item)
-            for obj in list(set(bpy.data.objects) - before):
-                bpy.data.objects.remove(obj, do_unlink=True)
-            for item in list(set(bpy.data.collections) - before_collections):
-                bpy.data.collections.remove(item)
-            context.view_layer.update()
-            for obj in selected:
-                obj.select_set(True)
-            context.view_layer.objects.active = active
-            self.report({"ERROR"}, str(exc))
-            return {"CANCELLED"}
+        return append_anatomical(self, context)
+
+
+def append_anatomical(self, context):
+    import hashlib
+    from pathlib import Path
+    from .pro_validation import validate_anatomical
+    scene = context.scene
+    if context.mode != "OBJECT" or any(k.startswith("FIGDEN_") for k in scene.keys()):
+        self.report({"WARNING"}, "Use Object Mode in a scene without existing anatomical metadata")
+        return {"CANCELLED"}
+    source = Path(__file__).resolve().parent / "assets/characters/Professional_Human.blend"
+    before = set(bpy.data.objects)
+    before_scenes = set(bpy.data.scenes)
+    before_collections = set(bpy.data.collections)
+    selected = list(context.selected_objects)
+    active = context.view_layer.objects.active
+    settings = scene.figden_settings
+    old_settings = (settings.character, settings.source_mesh, settings.rig_result)
+    added_keys = []
+    try:
+        if hashlib.sha256(source.read_bytes()).hexdigest() != "1142d6a5bee5649c308221ddb52d444c70e88435a05e346b0636275cabb6e89e":
+            raise ValueError("Bundled anatomical asset checksum mismatch")
+        with bpy.data.libraries.load(str(source), link=False) as (src, dst):
+            if len(src.scenes) != 1:
+                raise ValueError("Expected one template scene")
+            collisions = set(src.objects).intersection(bpy.data.objects.keys())
+            if collisions:
+                raise ValueError("Template object name collision: " + ", ".join(sorted(collisions)))
+            dst.scenes = list(src.scenes)
+        template = dst.scenes[0]
+        if template is None:
+            raise ValueError("Template scene failed to load")
+        rig = template.objects.get(template.get("FIGDEN_CONTROL_RIG", ""))
+        human = template.objects.get("Human")
+        validate_anatomical(template, rig, human)
+        for child in list(template.collection.children):
+            scene.collection.children.link(child)
+        for obj in list(template.collection.objects):
+            scene.collection.objects.link(obj)
+        for key in template.keys():
+            if key.startswith("FIGDEN_"):
+                scene[key] = template[key]
+                added_keys.append(key)
+        result = validate_anatomical(scene, rig, human)
+        settings.character = rig
+        settings.source_mesh = human
+        settings.rig_result = result
+        context.view_layer.update()
+        for obj in context.selected_objects:
+            obj.select_set(False)
+        rig.hide_set(False)
+        rig.select_set(True)
+        context.view_layer.objects.active = rig
+        bpy.data.scenes.remove(template)
+        self.report({"INFO"}, result)
+        return {"FINISHED"}
+    except Exception as exc:
+        settings.character, settings.source_mesh, settings.rig_result = old_settings
+        for key in added_keys:
+            del scene[key]
+        for item in list(set(bpy.data.scenes) - before_scenes):
+            bpy.data.scenes.remove(item)
+        for obj in list(set(bpy.data.objects) - before):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for item in list(set(bpy.data.collections) - before_collections):
+            bpy.data.collections.remove(item)
+        context.view_layer.update()
+        for obj in selected:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+        self.report({"ERROR"}, str(exc))
+        return {"CANCELLED"}
+
+
+class FIGDEN_OT_pro_create_rigged_human(bpy.types.Operator):
+    """Use the validated built-in rig as the experimental starting point."""
+    bl_idname = "figden.pro_create_rigged_human"
+    bl_label = "Create Rigged Human (Experimental)"
+    bl_description = "Create the same built-in anatomical base; procedural customization is not yet implemented"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        return append_anatomical(self, context)
 
 
 class FIGDEN_PT_pro_character(bpy.types.Panel):
@@ -245,15 +260,26 @@ class FIGDEN_PT_pro_character(bpy.types.Panel):
     bl_category = "FIGDEN Pro"
 
     def draw(self, context):
-        self.layout.label(text="Create human in MPFB2 or rig in Rigger")
-        self.layout.label(text="Then select the resulting rig or mesh")
-        self.layout.operator("figden.pro_adopt_character")
-        self.layout.operator("figden.validate_rig")
-        self.layout.operator("figden.pro_create_anatomical")
-        self.layout.operator("figden.pro_create_rigged_human")
-        self.layout.label(text="Use a fresh scene without meshes")
-        self.layout.operator("figden.pro_create_human")
-        self.layout.operator("figden.pro_prepare_rigger")
-        self.layout.label(text="Review and run Quick Rig in Rigger")
+        layout = self.layout
+        layout.label(text="Built-in character (no external add-ons)")
+        layout.operator("figden.pro_create_anatomical")
+        layout.operator("figden.pro_create_rigged_human")
+        layout.label(text="Experimental uses the same anatomical base")
+        layout.operator("figden.validate_rig")
+        layout.operator("figden.pro_adopt_character")
+        box = layout.box()
+        box.label(text="Optional external integrations")
+        row = box.row()
+        row.enabled = available("mpfb", "create_human") is not None
+        row.operator("figden.pro_create_human")
+        row = box.row()
+        row.enabled = available("rigger", "quick_rig_guess") is not None
+        row.operator("figden.pro_prepare_rigger")
+        row = box.row()
+        row.enabled = all(available(ns, name) is not None for ns, name in (
+            ("mpfb", "create_human"), ("mpfb", "add_standard_rig"),
+            ("rigger", "quick_rig_guess"), ("rigger", "quick_rig")))
+        row.operator("figden.pro_create_external_rigged_human")
 
-CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_OT_pro_create_rigged_human, FIGDEN_OT_pro_create_anatomical, FIGDEN_PT_pro_character)
+
+CLASSES = (FIGDEN_OT_pro_adopt, FIGDEN_OT_pro_create_human, FIGDEN_OT_pro_prepare_rigger, FIGDEN_OT_pro_create_rigged_human, FIGDEN_OT_pro_create_anatomical, FIGDEN_OT_pro_create_external_rigged_human, FIGDEN_PT_pro_character)
