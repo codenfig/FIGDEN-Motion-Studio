@@ -1,5 +1,11 @@
 import unittest
-from figden_motion_studio.pro_cads_v2 import project
+import importlib.util
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("v2", Path(__file__).resolve().parents[1] / "figden_motion_studio/pro_cads_v2.py")
+v2 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(v2)
+project = v2.project
 
 
 class VolumeProjectionTests(unittest.TestCase):
@@ -34,3 +40,10 @@ class VolumeProjectionTests(unittest.TestCase):
     def test_all_pinned(self):
         self.assertEqual(project(self.points, [], [], [0]*4,
                                  volume_constraints=self.constraints), self.points)
+
+    def test_mixed_edge_volume(self):
+        result = project(self.points, [(0,3)], [1], [0,0,0,1],
+                         iterations=40, max_displacement=1,
+                         volume_constraints=self.constraints)
+        self.assertEqual(result[:3], self.points[:3])
+        self.assertAlmostEqual(result[3][2], 1, places=8)
