@@ -11,3 +11,7 @@
 - Documentation baseline 0a88444b0ca07d70887b24658320ec4227fde618: push CI completed successfully, run 51107005164.
 - Optional signed tetrahedral volume projection implemented at 343f3416936197cbf20037efccd17e5fe32f7312; synthetic tests added at a4aa61eeadcfde93abb4fe069a8e6b00532fa6c3. CI status at recording: []. No local test execution claimed.
 - This supersedes the earlier prototype's lack of volume constraints, but does not establish anatomical region volume preservation. Collision handling, mixed-constraint tests, calibrated tetrahedral topology, production assets and full 494-frame acceptance remain outstanding. Stage 4 remains open; no production gates passed.
+
+## 2026-12-22: volume test CI correction
+- Baseline 333889c0bd2be82d41f9a43d5f859af6e62bab30: [run 51120260029](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51120260029) failed static-package unittest discovery (44 entries, one import error: package initialization requires bpy). Packaging skipped; blender-smoke passed all five scripts. Volume tests did not execute.
+- Corrective commit d2a3f2c8bb2b34cbb2f05a7b2e4531722d467ec6 loads the standalone solver using the existing edge test pattern and adds mixed edge/volume convergence coverage. Push workflow status at observation: [{"id":51133699184,"status":"queued","conclusion":null}]. No local execution claimed; stage 4 remains open.
