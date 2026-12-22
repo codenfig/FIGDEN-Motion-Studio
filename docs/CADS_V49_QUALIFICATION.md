@@ -23,3 +23,6 @@
 - Branch head inspected: 2030d918afb205299755b0c19dda93252d00f9e9. Rechecked run 51133699184: static-package and blender-smoke successful.
 - Point-plane contact projection: 4fb057f3ac3f2048c942d5fcb25627bec0add717; synthetic contact tests: d7c18fb33c936e1860d4ea5900af995f01e958f4. Push CI observation: []. No local execution claimed.
 - Contacts require caller-supplied unit normals and offsets; no mesh collision detection, self-collision, friction or continuous collision detection. Pinned or displacement-limited vertices may remain penetrating. Stage 4 remains open; production gates unchanged. No production wiring.
+
+## 2026-12-23: collision CI verification
+- Push CI for e5dbca61a77e441da629153a2862c0062971b29e: [run 51183415165](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51183415165), completed successfully. Verified static-package job 158083518633 (unittest discovery and packaging) and blender-smoke job 158083518183 (runtime installation and all five smoke scripts). No local execution claimed. Stage 4 remains experimental; production gates unchanged.
