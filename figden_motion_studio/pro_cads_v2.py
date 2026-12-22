@@ -3,7 +3,7 @@ import math
 
 
 def project(points, edges, rest_lengths, mobility, iterations=12,
-            stiffness=0.5, max_displacement=0.05):
+            stiffness=0.5, max_displacement=0.05, volume_constraints=()):
     """Deterministic Jacobi projection with pinned vertices and total travel cap.
 
     All coordinates and displacement limits must use the same space/units.
@@ -16,7 +16,7 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         raise ValueError("Invalid geometry")
     if len(mobility) != n or any(not math.isfinite(w) or not 0 <= w <= 1 for w in mobility):
         raise ValueError("Invalid mobility")
-    if len(edges) != len(rest_lengths) or not edges:
+    if len(edges) != len(rest_lengths) or (not edges and not volume_constraints):
         raise ValueError("Invalid constraints")
     if not isinstance(iterations, int) or not 1 <= iterations <= 1000:
         raise ValueError("Invalid iteration count")
@@ -32,6 +32,18 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         if key in constraints or not math.isfinite(length) or length <= 0:
             raise ValueError("Invalid rest constraint")
         constraints[key] = length
+    # Oriented tetrahedra: (four vertex indices, signed target volume).
+    volumes = {}
+    for indices, target in volume_constraints:
+        ids = tuple(indices)
+        if (len(ids) != 4 or len(set(ids)) != 4
+                or any(type(i) is not int or not 0 <= i < n for i in ids)
+                or not math.isfinite(target) or target == 0):
+            raise ValueError("Invalid volume constraint")
+        key = tuple(sorted(ids))
+        if key in volumes:
+            raise ValueError("Duplicate volume constraint")
+        volumes[key] = (ids, target)
     current = list(original)
     for _ in range(iterations):
         delta = [[0.0]*3 for _ in current]
@@ -48,6 +60,29 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
                 scale = sign * stiffness * (length-target)/length * mobility[i]/total
                 for k in range(3):
                     delta[i][k] += scale*d[k]
+                count[i] += 1
+        for _, (ids, target) in sorted(volumes.items()):
+            a, b, c, d = (current[i] for i in ids)
+            u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
+            def cross(x, y):
+                return tuple((x[(k+1)%3]*y[(k+2)%3]
+                              - x[(k+2)%3]*y[(k+1)%3])/6 for k in range(3))
+            gb, gc, gd = cross(v,w), cross(w,u), cross(u,v)
+            ga = tuple(-gb[k]-gc[k]-gd[k] for k in range(3))
+            gradients = (ga, gb, gc, gd)
+            volume = sum(u[k]*gb[k] for k in range(3))
+            denom = sum(mobility[i]*sum(x*x for x in g)
+                        for i,g in zip(ids, gradients))
+            if not math.isfinite(denom) or not math.isfinite(volume):
+                raise ValueError("Nonfinite volume projection")
+            if denom <= 1e-30:
+                continue
+            for i,g in zip(ids, gradients):
+                if mobility[i] == 0:
+                    continue
+                scale = -stiffness*(volume-target)*mobility[i]/denom
+                for k in range(3):
+                    delta[i][k] += scale*g[k]
                 count[i] += 1
         for i in range(n):
             if not count[i]:
