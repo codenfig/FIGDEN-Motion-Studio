@@ -18,3 +18,8 @@
 
 ## 2026-12-22: corrective CI verification
 - [Run 51133699184](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51133699184): static-package and blender-smoke both completed successfully; unittest discovery, packaging and all five smoke scripts succeeded. Six synthetic volume cases are present in the corrected test module. No local execution or production acceptance claimed. Collision handling and production geometry gates remain open.
+
+## 2026-12-23: experimental unilateral contacts
+- Branch head inspected: 2030d918afb205299755b0c19dda93252d00f9e9. Rechecked run 51133699184: static-package and blender-smoke successful.
+- Point-plane contact projection: 4fb057f3ac3f2048c942d5fcb25627bec0add717; synthetic contact tests: d7c18fb33c936e1860d4ea5900af995f01e958f4. Push CI observation: []. No local execution claimed.
+- Contacts require caller-supplied unit normals and offsets; no mesh collision detection, self-collision, friction or continuous collision detection. Pinned or displacement-limited vertices may remain penetrating. Stage 4 remains open; production gates unchanged. No production wiring.
