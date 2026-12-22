@@ -1,7 +1,7 @@
 name: RC validation
 on:
   push:
-    branches: [feature/phase2-rigging, main]
+    branches: [feature/phase2-rigging, feature/pro-anatomical-rig-adapter, main]
   pull_request:
   workflow_dispatch:
 permissions:
