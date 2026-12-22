@@ -15,3 +15,6 @@
 ## 2026-12-22: volume test CI correction
 - Baseline 333889c0bd2be82d41f9a43d5f859af6e62bab30: [run 51120260029](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51120260029) failed static-package unittest discovery (44 entries, one import error: package initialization requires bpy). Packaging skipped; blender-smoke passed all five scripts. Volume tests did not execute.
 - Corrective commit d2a3f2c8bb2b34cbb2f05a7b2e4531722d467ec6 loads the standalone solver using the existing edge test pattern and adds mixed edge/volume convergence coverage. Push workflow status at observation: [{"id":51133699184,"status":"queued","conclusion":null}]. No local execution claimed; stage 4 remains open.
+
+## 2026-12-22: corrective CI verification
+- [Run 51133699184](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51133699184): static-package and blender-smoke both completed successfully; unittest discovery, packaging and all five smoke scripts succeeded. Six synthetic volume cases are present in the corrected test module. No local execution or production acceptance claimed. Collision handling and production geometry gates remain open.
