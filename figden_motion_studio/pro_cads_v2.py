@@ -3,7 +3,8 @@ import math
 
 
 def project(points, edges, rest_lengths, mobility, iterations=12,
-            stiffness=0.5, max_displacement=0.05, volume_constraints=()):
+            stiffness=0.5, max_displacement=0.05, volume_constraints=(),
+            collision_planes=()):
     """Deterministic Jacobi projection with pinned vertices and total travel cap.
 
     All coordinates and displacement limits must use the same space/units.
@@ -16,7 +17,7 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         raise ValueError("Invalid geometry")
     if len(mobility) != n or any(not math.isfinite(w) or not 0 <= w <= 1 for w in mobility):
         raise ValueError("Invalid mobility")
-    if len(edges) != len(rest_lengths) or (not edges and not volume_constraints):
+    if len(edges) != len(rest_lengths) or (not edges and not volume_constraints and not collision_planes):
         raise ValueError("Invalid constraints")
     if not isinstance(iterations, int) or not 1 <= iterations <= 1000:
         raise ValueError("Invalid iteration count")
@@ -44,6 +45,21 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         if key in volumes:
             raise ValueError("Duplicate volume constraint")
         volumes[key] = (ids, target)
+    # Unilateral point/plane contacts: (vertex, unit normal, offset).
+    # Feasible half-space is dot(normal, point) >= offset.
+    planes = set()
+    for i, normal, offset in collision_planes:
+        normal = tuple(map(float, normal))
+        if (type(i) is not int or not 0 <= i < n or len(normal) != 3
+                or not all(map(math.isfinite, normal))
+                or not math.isclose(math.hypot(*normal), 1.0, rel_tol=1e-9)
+                or not math.isfinite(offset)):
+            raise ValueError("Invalid collision plane")
+        key = (i, normal, float(offset))
+        if key in planes:
+            raise ValueError("Duplicate collision plane")
+        planes.add(key)
+    planes = sorted(planes)
     current = list(original)
     for _ in range(iterations):
         delta = [[0.0]*3 for _ in current]
@@ -84,6 +100,18 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
                 for k in range(3):
                     delta[i][k] += scale*g[k]
                 count[i] += 1
+        for i, normal, offset in planes:
+            if mobility[i] == 0:
+                continue
+            penetration = offset - sum(x*y for x,y in zip(normal, current[i]))
+            if not math.isfinite(penetration):
+                raise ValueError("Nonfinite collision projection")
+            if penetration <= 0:
+                continue
+            # Single movable vertex: inverse mass cancels in PBD projection.
+            for k in range(3):
+                delta[i][k] += stiffness * penetration * normal[k]
+            count[i] += 1
         for i in range(n):
             if not count[i]:
                 continue
