@@ -52,3 +52,10 @@
 
 ## 2026-12-23: numerical guard CI verification
 - [Run 51264384947](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51264384947): static-package job 158353838487 and blender-smoke job 158353838045 completed successfully, including unittest discovery, packaging, artifact upload, runtime installation and five smoke scripts. Suite-level evidence only; individual test logs not inspected. Stage 4 remains open; no production acceptance or local execution claimed.
+
+
+## 2026-12-23: multiscale numerical diagnostics
+- Baseline 02e20d56b52735ab73a9c844715c0b4dc349dc24: run 51341989948 jobs 158615345254 and 158615345714 completed successfully, including unittest discovery and five Blender smoke scripts.
+- Solver 7a1d81715b22812136206ed47485804d601ae25a: remove absolute edge cutoff, normalize edge direction and classify tetrahedral degeneracy using longest-edge-normalized determinant (experimental threshold 1e-12).
+- Tests 1ebbe05837c23428e3c8f47f34ae64cb01e88f11: multiscale edge and near-coplanar diagnostics. Push CI observation: {"result":{"workflow_runs":[{"id":51404554529,"name":"RC validation","status":"queued","conclusion":null,"run_number":190,"jobs_url":"https://api.github.com/repos/codenfig/FIGDEN-Motion-Studio/actions/runs/51404554529/jobs","logs_url":"https://api.github.com/repos/codenfig/FIGDEN-Motion-Studio/actions/runs/51404554529/logs","workflow_id":453539027}]}}. No local execution claimed.
+- Stage 4 remains open: volume projection denominator and overflow safeguards remain outstanding. Production assets and 494-frame cache remain unverified; no acceptance gate passed.
