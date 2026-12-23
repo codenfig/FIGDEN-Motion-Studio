@@ -33,6 +33,19 @@ class MultiscaleCADSTests(unittest.TestCase):
                         points, [], [], [((0, 1, 2, 3), s**3/6)])
                     self.assertEqual(report["degenerate_tetrahedra"], expected)
 
+    def test_volume_projection(self):
+        for s in (1e-15, 1e-6, 1.0, 1e6, 1e90):
+            for sign in (-1, 1):
+                with self.subTest(scale=s, orientation=sign):
+                    points = [(0, 0, 0), (s, 0, 0), (0, s, 0),
+                              (0, 0, sign*s/2)]
+                    result = project(points, [], [], [0, 0, 0, 1],
+                                     iterations=1, stiffness=1,
+                                     max_displacement=2*s,
+                                     volume_constraints=[((0, 1, 2, 3), sign*s**3/6)])
+                    self.assertEqual(result[:3], points[:3])
+                    self.assertAlmostEqual(result[3][2]/s, sign)
+
 
 if __name__ == "__main__":
     unittest.main()
