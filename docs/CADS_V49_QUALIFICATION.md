@@ -59,3 +59,8 @@
 - Solver 7a1d81715b22812136206ed47485804d601ae25a: remove absolute edge cutoff, normalize edge direction and classify tetrahedral degeneracy using longest-edge-normalized determinant (experimental threshold 1e-12).
 - Tests 1ebbe05837c23428e3c8f47f34ae64cb01e88f11: multiscale edge and near-coplanar diagnostics. Push CI observation: {"result":{"workflow_runs":[{"id":51404554529,"name":"RC validation","status":"queued","conclusion":null,"run_number":190,"jobs_url":"https://api.github.com/repos/codenfig/FIGDEN-Motion-Studio/actions/runs/51404554529/jobs","logs_url":"https://api.github.com/repos/codenfig/FIGDEN-Motion-Studio/actions/runs/51404554529/logs","workflow_id":453539027}]}}. No local execution claimed.
 - Stage 4 remains open: volume projection denominator and overflow safeguards remain outstanding. Production assets and 494-frame cache remain unverified; no acceptance gate passed.
+
+## 2026-12-23: multiscale CI failure and correction
+- Inspected branch HEAD 2ab71441d88eba5b858db7c0cdde796ddf4e0a15. Run 51404554529: static-package job 158832415023 failed (67 discovery entries, one failure and one import error); packaging and upload skipped. Blender-smoke job 158832415890 passed all five scripts.
+- Logs confirm missing bpy during multiscale test import and mixed edge/volume/contact failure (vertex z approximately zero instead of 1). Multiscale tests did not execute.
+- Corrective commits 46a39be0e9cdea69867cae5405ec46b33f85642d (standalone test import) and 56c484fba1c9fbadaafc4397366d3ef14171fcc2 (relative edge collapse guard). The latter is a candidate correction, not verified; new CI and local tests not yet verified. Stage 4 remains open; production gates unchanged.
