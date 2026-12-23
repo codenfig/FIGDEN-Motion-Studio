@@ -122,3 +122,47 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             if not all(map(math.isfinite,current[i])):
                 raise ValueError("Nonfinite projection")
     return current
+
+
+def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
+                         collision_planes=()):
+    """Measure absolute residuals in caller units (volume in cubic units).
+
+    Uses the same constraint validation as project, without moving vertices.
+    Residuals are geometric observations, not convergence or acceptance flags.
+    """
+    points = [tuple(map(float, p)) for p in points]
+    edges, rest_lengths = list(edges), list(rest_lengths)
+    volume_constraints = [(tuple(ids), target) for ids, target in volume_constraints]
+    collision_planes = [(i, tuple(normal), offset)
+                        for i, normal, offset in collision_planes]
+    project(points, edges, rest_lengths, [0.0]*len(points), iterations=1,
+            max_displacement=0.0, volume_constraints=volume_constraints,
+            collision_planes=collision_planes)
+    edge_errors = []
+    for (a, b), target in sorted(zip(edges, rest_lengths),
+                                 key=lambda pair: tuple(sorted(pair[0]))):
+        edge_errors.append(abs(math.dist(points[a], points[b])-target))
+    volume_errors = []
+    inverted = 0
+    for ids, target in sorted(volume_constraints, key=lambda item: sorted(item[0])):
+        a, b, c, d = (points[i] for i in ids)
+        u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
+        volume = sum(u[k]*(v[(k+1)%3]*w[(k+2)%3]
+                           - v[(k+2)%3]*w[(k+1)%3])/6 for k in range(3))
+        volume_errors.append(abs(volume-target))
+        inverted += int(volume != 0 and (volume < 0) != (target < 0))
+    penetrations = []
+    for i, normal, offset in sorted(collision_planes):
+        gap = sum(x*y for x,y in zip(normal, points[i]))-offset
+        if not math.isfinite(gap):
+            raise ValueError("Nonfinite collision residual")
+        penetrations.append(max(0.0, -gap))
+    def summary(values):
+        if not all(map(math.isfinite, values)):
+            raise ValueError("Nonfinite constraint residual")
+        return {"count": len(values), "maximum": max(values, default=0.0),
+                "rms": math.hypot(*values)/math.sqrt(len(values)) if values else 0.0}
+    return {"edge": summary(edge_errors), "volume": summary(volume_errors),
+            "collision": summary(penetrations), "inverted_tetrahedra": inverted,
+            "penetrating_contacts": sum(x > 0 for x in penetrations)}
