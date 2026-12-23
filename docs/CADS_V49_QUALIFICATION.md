@@ -26,3 +26,9 @@
 
 ## 2026-12-23: collision CI verification
 - Push CI for e5dbca61a77e441da629153a2862c0062971b29e: [run 51183415165](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51183415165), completed successfully. Verified static-package job 158083518633 (unittest discovery and packaging) and blender-smoke job 158083518183 (runtime installation and all five smoke scripts). No local execution claimed. Stage 4 remains experimental; production gates unchanged.
+
+
+## 2026-12-23: residual diagnostics
+- Inspected branch head d793f78258be7bb7ef1d6dcd1739ed79798e06b6; rechecked run 51194876325, jobs 158122967771 and 158122968422 both successful.
+- Residual diagnostics commit ea3d5775816868c6d7504012cae26ad84fe6510e; five synthetic regression methods in b2150911f3b6cf582f31cb9fa7f0e4f485d640b8. Push workflow observation: []. No local execution claimed; new tests not qualified.
+- Reports absolute edge and penetration distances and signed-volume absolute errors in cubic units, counts, maxima, RMS, inverted tetrahedra and penetrating contacts. No automatic feasibility or acceptance determination. Stage 4 remains open; production geometry, topology, stable vertex identities and 494-frame cache remain unverified. No production wiring or asset changes.
