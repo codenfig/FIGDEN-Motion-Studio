@@ -27,7 +27,7 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         raise ValueError("Invalid displacement limit")
     constraints = {}
     for (a,b), length in zip(edges, rest_lengths):
-        if not (0 <= a < n and 0 <= b < n) or a == b:
+        if type(a) is not int or type(b) is not int or not (0 <= a < n and 0 <= b < n) or a == b:
             raise ValueError("Invalid edge")
         key = tuple(sorted((a,b)))
         if key in constraints or not math.isfinite(length) or length <= 0:
@@ -117,6 +117,8 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
                 continue
             offset = [current[i][k]+delta[i][k]/count[i]-original[i][k] for k in range(3)]
             distance = math.hypot(*offset)
+            if not math.isfinite(distance):
+                raise ValueError("Nonfinite displacement")
             factor = min(1.0, max_displacement/distance) if distance else 1.0
             current[i] = tuple(original[i][k]+factor*offset[k] for k in range(3))
             if not all(map(math.isfinite,current[i])):
