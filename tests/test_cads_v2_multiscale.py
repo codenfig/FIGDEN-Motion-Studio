@@ -1,0 +1,28 @@
+"""Synthetic scale invariance checks; not production qualification."""
+import unittest
+from figden_motion_studio.pro_cads_v2 import project, constraint_residuals
+
+
+class MultiscaleCADSTests(unittest.TestCase):
+    def test_edge_projection(self):
+        for s in (1e-15, 1e-6, 1.0, 1e6):
+            with self.subTest(scale=s):
+                result = project([(0, 0, 0), (2*s, 0, 0)], [(0, 1)],
+                                 [s], [0, 1], iterations=1,
+                                 stiffness=1, max_displacement=2*s)
+                self.assertAlmostEqual(result[1][0]/s, 1.0)
+                self.assertEqual(result[0], (0, 0, 0))
+
+    def test_tetrahedral_degeneracy(self):
+        for s in (1e-15, 1e-6, 1.0, 1e6):
+            for height, expected in ((1.0, 0), (1e-14, 1), (0.0, 1)):
+                with self.subTest(scale=s, height=height):
+                    points = [(0, 0, 0), (s, 0, 0), (0, s, 0),
+                              (0, 0, height*s)]
+                    report = constraint_residuals(
+                        points, [], [], [((0, 1, 2, 3), s**3/6)])
+                    self.assertEqual(report["degenerate_tetrahedra"], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
