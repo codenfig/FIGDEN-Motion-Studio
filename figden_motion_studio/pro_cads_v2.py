@@ -68,14 +68,16 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             d = [current[b][k]-current[a][k] for k in range(3)]
             length = math.hypot(*d)
             total = mobility[a]+mobility[b]
-            if length <= 1e-12 or total == 0:
+            if not math.isfinite(length):
+                raise ValueError("Nonfinite edge projection")
+            if length == 0 or total == 0:
                 continue
             for i, sign in ((a,1),(b,-1)):
                 if mobility[i] == 0:
                     continue
-                scale = sign * stiffness * (length-target)/length * mobility[i]/total
+                scale = sign * stiffness * (length-target) * (mobility[i]/total)
                 for k in range(3):
-                    delta[i][k] += scale*d[k]
+                    delta[i][k] += scale*(d[k]/length)
                 count[i] += 1
         for _, (ids, target) in sorted(volumes.items()):
             a, b, c, d = (current[i] for i in ids)
@@ -154,7 +156,19 @@ def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
         volume = sum(u[k]*(v[(k+1)%3]*w[(k+2)%3]
                            - v[(k+2)%3]*w[(k+1)%3])/6 for k in range(3))
         volume_errors.append(abs(volume-target))
-        degenerate += int(volume == 0)
+        # Normalize by the longest edge: determinant is dimensionless.
+        vertices = (a, b, c, d)
+        span = max(math.dist(p, q) for j, p in enumerate(vertices)
+                   for q in vertices[j+1:])
+        if not math.isfinite(span):
+            raise ValueError("Nonfinite tetrahedral span")
+        if span == 0:
+            degenerate += 1
+        else:
+            un, vn, wn = ([x/span for x in edge] for edge in (u, v, w))
+            determinant = math.fsum(un[k]*(vn[(k+1)%3]*wn[(k+2)%3]
+                              - vn[(k+2)%3]*wn[(k+1)%3]) for k in range(3))
+            degenerate += int(abs(determinant) <= 1e-12)
         inverted += int(volume != 0 and (volume < 0) != (target < 0))
     penetrations = []
     for i, normal, offset in sorted(collision_planes):
