@@ -145,12 +145,14 @@ def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
         edge_errors.append(abs(math.dist(points[a], points[b])-target))
     volume_errors = []
     inverted = 0
+    degenerate = 0
     for ids, target in sorted(volume_constraints, key=lambda item: sorted(item[0])):
         a, b, c, d = (points[i] for i in ids)
         u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
         volume = sum(u[k]*(v[(k+1)%3]*w[(k+2)%3]
                            - v[(k+2)%3]*w[(k+1)%3])/6 for k in range(3))
         volume_errors.append(abs(volume-target))
+        degenerate += int(volume == 0)
         inverted += int(volume != 0 and (volume < 0) != (target < 0))
     penetrations = []
     for i, normal, offset in sorted(collision_planes):
@@ -162,7 +164,31 @@ def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
         if not all(map(math.isfinite, values)):
             raise ValueError("Nonfinite constraint residual")
         return {"count": len(values), "maximum": max(values, default=0.0),
-                "rms": math.hypot(*values)/math.sqrt(len(values)) if values else 0.0}
+                "rms": math.hypot(*(x/math.sqrt(len(values)) for x in values)) if values else 0.0}
     return {"edge": summary(edge_errors), "volume": summary(volume_errors),
             "collision": summary(penetrations), "inverted_tetrahedra": inverted,
+            "degenerate_tetrahedra": degenerate,
             "penetrating_contacts": sum(x > 0 for x in penetrations)}
+
+
+def convergence_report(points, edges, rest_lengths, *, edge_tolerance,
+                       volume_tolerance, collision_tolerance,
+                       volume_constraints=(), collision_planes=()):
+    """Assess final geometry against explicit absolute tolerances.
+
+    Distances use caller units; volume uses cubic units. This is not a
+    feasibility proof or a production acceptance decision.
+    """
+    tolerances = {"edge": edge_tolerance, "volume": volume_tolerance,
+                  "collision": collision_tolerance}
+    if any(not math.isfinite(t) or t < 0 for t in tolerances.values()):
+        raise ValueError("Invalid convergence tolerance")
+    report = constraint_residuals(points, edges, rest_lengths,
+                                  volume_constraints, collision_planes)
+    failures = [name for name, tolerance in tolerances.items()
+                if report[name]["maximum"] > tolerance]
+    for name in ("inverted_tetrahedra", "degenerate_tetrahedra"):
+        if report[name]:
+            failures.append(name)
+    return {"residuals": report, "tolerances": tolerances,
+            "failed_checks": failures, "within_tolerances": not failures}
