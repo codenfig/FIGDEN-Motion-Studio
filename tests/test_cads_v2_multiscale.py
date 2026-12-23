@@ -1,6 +1,16 @@
 """Synthetic scale invariance checks; not production qualification."""
 import unittest
-from figden_motion_studio.pro_cads_v2 import project, constraint_residuals
+import importlib.util
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location(
+    "cads_v2_multiscale_solver",
+    Path(__file__).resolve().parents[1] / "figden_motion_studio" / "pro_cads_v2.py",
+)
+_solver = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_solver)
+project = _solver.project
+constraint_residuals = _solver.constraint_residuals
 
 
 class MultiscaleCADSTests(unittest.TestCase):
