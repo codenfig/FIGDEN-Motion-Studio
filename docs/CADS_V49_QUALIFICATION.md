@@ -32,3 +32,7 @@
 - Inspected branch head d793f78258be7bb7ef1d6dcd1739ed79798e06b6; rechecked run 51194876325, jobs 158122967771 and 158122968422 both successful.
 - Residual diagnostics commit ea3d5775816868c6d7504012cae26ad84fe6510e; five synthetic regression methods in b2150911f3b6cf582f31cb9fa7f0e4f485d640b8. Push workflow observation: []. No local execution claimed; new tests not qualified.
 - Reports absolute edge and penetration distances and signed-volume absolute errors in cubic units, counts, maxima, RMS, inverted tetrahedra and penetrating contacts. No automatic feasibility or acceptance determination. Stage 4 remains open; production geometry, topology, stable vertex identities and 494-frame cache remain unverified. No production wiring or asset changes.
+
+
+## 2026-12-23: residual diagnostics CI verification
+- Push CI for 5d37589b3b481e57854faea8529d0a88a69b203e: [run 51216495546](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51216495546), completed successfully. Static-package job 158195666625 passed unittest discovery, packaging and artifact upload; blender-smoke job 158195667183 passed runtime installation and all five smoke scripts. Suite-level evidence only; no local execution or production qualification claimed. Stage 4 remains open; production assets and 494-frame cache remain unverified.
