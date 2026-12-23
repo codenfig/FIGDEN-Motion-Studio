@@ -36,3 +36,8 @@
 
 ## 2026-12-23: residual diagnostics CI verification
 - Push CI for 5d37589b3b481e57854faea8529d0a88a69b203e: [run 51216495546](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51216495546), completed successfully. Static-package job 158195666625 passed unittest discovery, packaging and artifact upload; blender-smoke job 158195667183 passed runtime installation and all five smoke scripts. Suite-level evidence only; no local execution or production qualification claimed. Stage 4 remains open; production assets and 494-frame cache remain unverified.
+
+## 2026-12-23: explicit tolerance checks
+- Prior baseline 62650081ebca83f7662406579e3316e65cabcc74: push workflow 51226757553 returned completed/success (workflow-level evidence).
+- Solver commit b6b0fa6dcd1971b483ea630b10a7f7c141258bbe adds explicit absolute tolerances, exact zero-volume detection and scaled RMS calculation. Tests commit 4afb084ed714d17853c383dfce68baf10e80e95d adds four synthetic methods. New tests not yet executed or verified in this run.
+- Tolerance checks are not feasibility proofs; near-degenerate geometry requires calibrated thresholds. Stage 4 remains open. Production reference geometry, stable identities, calibrated topology and 494-frame cache remain unverified. No production wiring or asset changes.
