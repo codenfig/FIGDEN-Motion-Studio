@@ -84,6 +84,16 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
         for _, (ids, target) in sorted(volumes.items()):
             a, b, c, d = (current[i] for i in ids)
             u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
+            # Normalize geometry before forming quadratic gradients.
+            span = max(math.hypot(*edge) for edge in (u, v, w))
+            if not math.isfinite(span):
+                raise ValueError("Nonfinite volume span")
+            if span == 0:
+                continue
+            u, v, w = ([x/span for x in edge] for edge in (u, v, w))
+            normalized_target = target / span / span / span
+            if not math.isfinite(normalized_target):
+                raise ValueError("Nonfinite normalized volume target")
             def cross(x, y):
                 return tuple((x[(k+1)%3]*y[(k+2)%3]
                               - x[(k+2)%3]*y[(k+1)%3])/6 for k in range(3))
@@ -95,12 +105,15 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
                         for i,g in zip(ids, gradients))
             if not math.isfinite(denom) or not math.isfinite(volume):
                 raise ValueError("Nonfinite volume projection")
-            if denom <= 1e-30:
+            if denom == 0:
                 continue
             for i,g in zip(ids, gradients):
                 if mobility[i] == 0:
                     continue
-                scale = -stiffness*(volume-target)*mobility[i]/denom
+                scale = -stiffness*(volume-normalized_target)*mobility[i]/denom
+                scale *= span
+                if not math.isfinite(scale):
+                    raise ValueError("Nonfinite volume correction")
                 for k in range(3):
                     delta[i][k] += scale*g[k]
                 count[i] += 1
