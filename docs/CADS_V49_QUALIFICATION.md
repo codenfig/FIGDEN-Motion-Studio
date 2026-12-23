@@ -49,3 +49,6 @@
 - Prior baseline 642b69b24a8b1acdb202cb04c2ed5c4a8a9032bb: push workflow [51244642898](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51244642898) completed/success; workflow-level evidence only.
 - Solver commit 306ec9a008aebb2c94b42b71d089403a521be6af rejects noninteger edge indices and nonfinite cumulative displacement. Test commit 91220218df5479372c8d62458d625e546e0791fc adds three synthetic methods. Push CI observation: {"result":{"workflow_runs":[]}}. No local execution claimed.
 - Scale-aware degeneracy and comprehensive overflow protection remain outstanding. Stage 4 remains open; original anatomical template, calibrated reference, stable vertex identities, validated topology and 494-frame cache remain unverified. No production wiring or asset changes.
+
+## 2026-12-23: numerical guard CI verification
+- [Run 51264384947](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51264384947): static-package job 158353838487 and blender-smoke job 158353838045 completed successfully, including unittest discovery, packaging, artifact upload, runtime installation and five smoke scripts. Suite-level evidence only; individual test logs not inspected. Stage 4 remains open; no production acceptance or local execution claimed.
