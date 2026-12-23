@@ -70,7 +70,9 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             total = mobility[a]+mobility[b]
             if not math.isfinite(length):
                 raise ValueError("Nonfinite edge projection")
-            if length == 0 or total == 0:
+            # Near collapse the edge direction is ill-conditioned; let
+            # oriented volume/contact constraints resolve the direction.
+            if length == 0 or length / target <= 1e-12 or total == 0:
                 continue
             for i, sign in ((a,1),(b,-1)):
                 if mobility[i] == 0:
