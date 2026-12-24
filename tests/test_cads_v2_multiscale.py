@@ -67,6 +67,31 @@ class MultiscaleCADSTests(unittest.TestCase):
         self.assertEqual(report["inverted_tetrahedra"], 0)
         self.assertEqual(report["degenerate_tetrahedra"], 1)
 
+    def test_projection_extreme_target_ratio(self):
+        s = 1e-120
+        points = [(0, 0, 0), (s, 0, 0), (0, s, 0), (0, 0, s)]
+        result = project(points, [], [], [0, 0, 0, 1],
+                         iterations=1, stiffness=1, max_displacement=1e210,
+                         volume_constraints=[((0, 1, 2, 3), 1e-40)])
+        self.assertEqual(result[:3], points[:3])
+        self.assertAlmostEqual(result[3][2]/6e200, 1.0)
+
+    def test_projection_tiny_movable_gradient(self):
+        points = [(0, 0, 0), (1, 0, 0), (0, 1e-170, 0), (0, 0, 1)]
+        result = project(points, [], [], [0, 0, 0, 1],
+                         iterations=1, stiffness=1, max_displacement=4,
+                         volume_constraints=[((0, 1, 2, 3), 2e-170/6)])
+        self.assertEqual(result[:3], points[:3])
+        self.assertAlmostEqual(result[3][2], 2.0)
+
+    def test_projection_tiny_mobility(self):
+        points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0.5)]
+        result = project(points, [], [], [0, 0, 0, 1e-320],
+                         iterations=1, stiffness=1, max_displacement=2,
+                         volume_constraints=[((0, 1, 2, 3), 1/6)])
+        self.assertEqual(result[:3], points[:3])
+        self.assertAlmostEqual(result[3][2], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
