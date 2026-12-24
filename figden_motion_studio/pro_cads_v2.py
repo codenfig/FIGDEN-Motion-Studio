@@ -1,5 +1,6 @@
 """Experimental CADS V2 edge projection, not wired into production."""
 import math
+from fractions import Fraction
 
 
 def project(points, edges, rest_lengths, mobility, iterations=12,
@@ -91,9 +92,8 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             if span == 0 or not any(mobility[i] for i in ids):
                 continue
             u, v, w = ([x/span for x in edge] for edge in (u, v, w))
-            normalized_target = target / span / span / span
-            if not math.isfinite(normalized_target):
-                raise ValueError("Nonfinite normalized volume target")
+            # Exact rational fallback avoids intermediate exponent loss in
+            # extreme ratios. Keep the normal floating-point path fast.
             def cross(x, y):
                 return tuple((x[(k+1)%3]*y[(k+2)%3]
                               - x[(k+2)%3]*y[(k+1)%3])/6 for k in range(3))
@@ -101,11 +101,38 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             ga = tuple(-gb[k]-gc[k]-gd[k] for k in range(3))
             gradients = (ga, gb, gc, gd)
             volume = sum(u[k]*gb[k] for k in range(3))
+            normalized_target = target / span / span / span
             denom = sum(mobility[i]*sum(x*x for x in g)
                         for i,g in zip(ids, gradients))
-            if not math.isfinite(denom) or not math.isfinite(volume):
-                raise ValueError("Nonfinite volume projection")
-            if denom == 0:
+            # Evaluate extreme cases in dimensional units using exact
+            # representations of the input floats, not normalized edges.
+            extreme = (not math.isfinite(normalized_target)
+                       or abs(normalized_target) < 1e-150
+                       or abs(normalized_target) > 1e150
+                       or denom < 1e-150 or abs(volume) < 1e-150
+                       or span < 1e-150 or span > 1e150)
+            if extreme:
+                a, b, c, d = (tuple(map(Fraction, current[i])) for i in ids)
+                u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
+                gb, gc, gd = cross(v,w), cross(w,u), cross(u,v)
+                ga = tuple(-gb[k]-gc[k]-gd[k] for k in range(3))
+                gradients = (ga, gb, gc, gd)
+                volume = sum(u[k]*gb[k] for k in range(3))
+                denom = sum(Fraction(mobility[i])*sum(x*x for x in g)
+                            for i,g in zip(ids, gradients))
+                if not denom:
+                    continue
+                for i,g in zip(ids, gradients):
+                    if mobility[i] == 0:
+                        continue
+                    scale = -Fraction(stiffness)*(volume-Fraction(target))*Fraction(mobility[i])/denom
+                    try:
+                        correction = tuple(float(scale*x) for x in g)
+                    except OverflowError as exc:
+                        raise ValueError("Nonfinite volume correction") from exc
+                    for k in range(3):
+                        delta[i][k] += correction[k]
+                    count[i] += 1
                 continue
             for i,g in zip(ids, gradients):
                 if mobility[i] == 0:
