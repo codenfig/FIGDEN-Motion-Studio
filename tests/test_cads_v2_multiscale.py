@@ -46,6 +46,27 @@ class MultiscaleCADSTests(unittest.TestCase):
                     self.assertEqual(result[:3], points[:3])
                     self.assertAlmostEqual(result[3][2]/s, sign)
 
+    def test_residual_orientation_underflow(self):
+        s = 1e-120
+        for sign in (-1, 1):
+            with self.subTest(sign=sign):
+                points = [(0, 0, 0), (s, 0, 0), (0, s, 0),
+                          (0, 0, sign*s)]
+                report = constraint_residuals(
+                    points, [], [], [((0, 1, 2, 3), 1e-300)])
+                self.assertEqual(report["inverted_tetrahedra"], int(sign < 0))
+                self.assertEqual(report["degenerate_tetrahedra"], 0)
+                self.assertEqual(report["volume"]["maximum"], 1e-300)
+
+    def test_residual_intermediate_overflow(self):
+        s = 1e155
+        points = [(0, 0, 0), (s, 0, 0), (0, s, 0), (0, 0, 1e-10)]
+        report = constraint_residuals(
+            points, [], [], [((0, 1, 2, 3), 1e300/6)])
+        self.assertLess(report["volume"]["maximum"]/1e300, 1e-12)
+        self.assertEqual(report["inverted_tetrahedra"], 0)
+        self.assertEqual(report["degenerate_tetrahedra"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
