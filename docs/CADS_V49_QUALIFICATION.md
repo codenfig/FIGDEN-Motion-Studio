@@ -78,3 +78,7 @@
 ## 2026-12-24: extreme-scale CI verification
 - Inspected HEAD 44e40aca5058c0834ddec1664db67efa58882d41. Run [51471633473](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51471633473): static-package job 159061985373 and blender-smoke job 159061985856 both successful. Static job logs explicitly report 71 tests in 0.335s, OK, including test_residual_intermediate_overflow, test_residual_orientation_underflow, test_edge_projection, test_tetrahedral_degeneracy and test_volume_projection. Packaging, artifact upload and five Blender smoke scripts succeeded. No local execution claimed.
 - Stage 4 remains open. Source inspection identifies normalized target and gradient denominator arithmetic as remaining extreme-ratio limitations. Production inputs and thresholds remain unverified; no production acceptance or wiring.
+
+## 2026-12-24: extreme-ratio projection fallback
+- Baseline fe3e3cea01e6ee744378befea0348955bb806c69 inspected. Solver commit 104667f56d6b63e7021a3ad7e3c4f5cfcd8f8cb3 adds exact rational fallback for extreme dimensional projection arithmetic; ordinary path retained. Test commit 6fca212a0f60bcbf4a76b309007dff000a2fed20 adds three synthetic regression methods. Push CI observation: {"result":{"workflow_runs":[]}}. No local execution claimed; new tests not verified.
+- Stage 4 remains open; fallback performance, remaining floating-point limits, production reference geometry, topology, thresholds and 494-frame cache require validation. No production acceptance or wiring.
