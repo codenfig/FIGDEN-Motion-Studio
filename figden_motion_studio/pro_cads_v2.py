@@ -88,7 +88,7 @@ def project(points, edges, rest_lengths, mobility, iterations=12,
             span = max(math.hypot(*edge) for edge in (u, v, w))
             if not math.isfinite(span):
                 raise ValueError("Nonfinite volume span")
-            if span == 0:
+            if span == 0 or not any(mobility[i] for i in ids):
                 continue
             u, v, w = ([x/span for x in edge] for edge in (u, v, w))
             normalized_target = target / span / span / span
@@ -168,15 +168,13 @@ def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
     for ids, target in sorted(volume_constraints, key=lambda item: sorted(item[0])):
         a, b, c, d = (points[i] for i in ids)
         u, v, w = ([p[k]-a[k] for k in range(3)] for p in (b,c,d))
-        volume = sum(u[k]*(v[(k+1)%3]*w[(k+2)%3]
-                           - v[(k+2)%3]*w[(k+1)%3])/6 for k in range(3))
-        volume_errors.append(abs(volume-target))
         # Normalize by the longest edge: determinant is dimensionless.
         vertices = (a, b, c, d)
         span = max(math.dist(p, q) for j, p in enumerate(vertices)
                    for q in vertices[j+1:])
         if not math.isfinite(span):
             raise ValueError("Nonfinite tetrahedral span")
+        determinant = 0.0
         if span == 0:
             degenerate += 1
         else:
@@ -184,7 +182,15 @@ def constraint_residuals(points, edges, rest_lengths, volume_constraints=(),
             determinant = math.fsum(un[k]*(vn[(k+1)%3]*wn[(k+2)%3]
                               - vn[(k+2)%3]*wn[(k+1)%3]) for k in range(3))
             degenerate += int(abs(determinant) <= 1e-12)
-        inverted += int(volume != 0 and (volume < 0) != (target < 0))
+        # Reconstruct cubic units without forming span**3. Orientation
+        # remains meaningful even when dimensional volume underflows.
+        mantissa, exponent = math.frexp(span)
+        try:
+            volume = math.ldexp(determinant * mantissa**3 / 6, 3*exponent)
+        except OverflowError as exc:
+            raise ValueError("Nonfinite volume residual") from exc
+        volume_errors.append(abs(volume-target))
+        inverted += int(determinant != 0 and (determinant < 0) != (target < 0))
     penetrations = []
     for i, normal, offset in sorted(collision_planes):
         gap = sum(x*y for x,y in zip(normal, points[i]))-offset
