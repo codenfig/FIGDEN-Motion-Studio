@@ -82,3 +82,8 @@
 ## 2026-12-24: extreme-ratio projection fallback
 - Baseline fe3e3cea01e6ee744378befea0348955bb806c69 inspected. Solver commit 104667f56d6b63e7021a3ad7e3c4f5cfcd8f8cb3 adds exact rational fallback for extreme dimensional projection arithmetic; ordinary path retained. Test commit 6fca212a0f60bcbf4a76b309007dff000a2fed20 adds three synthetic regression methods. Push CI observation: {"result":{"workflow_runs":[]}}. No local execution claimed; new tests not verified.
 - Stage 4 remains open; fallback performance, remaining floating-point limits, production reference geometry, topology, thresholds and 494-frame cache require validation. No production acceptance or wiring.
+
+
+## 2026-12-24: extreme-ratio CI verification
+- Verified branch HEAD a091241001ded6a5b074335f286034070e759997, push [run 51641270894](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51641270894), completed/success. Static-package job 159624287317 logs report 74 tests in 0.249s, OK, explicitly including test_projection_extreme_target_ratio, test_projection_tiny_mobility and test_projection_tiny_movable_gradient. Packaging and artifact upload succeeded. Blender-smoke job 159624287952 passed all five smoke scripts.
+- Stage 4 synthetic regression verified; fallback performance and production acceptance remain open. No local execution, production wiring, asset publication or production gate passage claimed.
