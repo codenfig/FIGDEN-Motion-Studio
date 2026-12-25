@@ -23,8 +23,8 @@ class Motion:
         self.turn, self.loop, self.info = turn, loop, info
 
     def cycle_seconds(self, bpm, speed):
-        """Music motions follow the BPM; everything else follows the speed slider."""
-        return self.beats * 60 / bpm if self.beats else self.seconds / speed
+        """Music motions follow the BPM. At speed 1 one motion beat is one music beat."""
+        return (self.beats * 60 / bpm if self.beats else self.seconds) / speed
 
 
 def motion(label, category, seconds=2.0, beats=0, stride=None, turn=0, loop=True, info=''):

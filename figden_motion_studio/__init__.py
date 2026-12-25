@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio',
     'author': 'FIGDEN',
-    'version': (1, 3, 0),
+    'version': (1, 3, 1),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -140,7 +140,9 @@ class FIGDEN_Settings(PropertyGroup):
     motion: EnumProperty(name='Motion', items=motions.motion_items)
     intensity: FloatProperty(name='Intensity', default=1, min=.2, max=1.6, soft_max=1.4,
                              description='How big the movement is')
-    speed: FloatProperty(name='Speed', default=1, min=.2, max=4)
+    speed: FloatProperty(name='Speed', default=1, min=.2, max=4,
+                         description='How fast the character moves. Leave it at 1 when a dance has '
+                                     'to match the BPM of your music')
     bpm: FloatProperty(name='BPM', default=90, min=40, max=240, precision=1,
                        description='Tempo of your track. One motion beat equals one music beat')
     cycles: IntProperty(name='Repeats', default=4, min=1, max=200)

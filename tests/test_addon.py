@@ -414,7 +414,7 @@ def test_cloth_really_moves():
     pick(f, 'GROOVE', cycles=1); ops().apply_motion()
     ops().wear(style='SKIRT')
     o = f.wardrobe.garments(r)[0]; m = f.wardrobe.cloth_modifier(o)
-    assert not m.show_viewport and m.show_render; S().playback = 'LIVE'; assert m.show_viewport
+    assert not m.show_viewport and not m.show_render; S().playback = 'LIVE'; assert m.show_viewport
     for i in range(1, 31): bpy.context.scene.frame_set(i)
     a = shape_of(o); m.show_viewport = False; bpy.context.view_layer.update(); b = shape_of(o)
     d = np.linalg.norm(a - b, axis=1)
@@ -639,6 +639,22 @@ class FakeLayout:
                 assert args[1] in args[0].bl_rna.properties, args
             return FakeLayout()
         return call
+
+
+def test_speed_works_on_dances_and_clothes_stay_on():
+    import numpy as np
+    f = fresh(); ops().add_character(person='NIA'); r = S().character; sc = bpy.context.scene
+    ops().do_motion(motion='AFRO_DANCE'); n = sc.frame_end
+    S().speed = 2; ops().do_motion(motion='AFRO_DANCE'); assert abs(sc.frame_end * 2 - n) < 4
+    S().speed = 1; S().scene = 'CUSTOM'; S().script = 'walk 3, wave'; ops().quick_animate()
+    worn = [o for o in f.wardrobe.garments(r) if f.wardrobe.cloth_modifier(o)]; assert worn
+    def apart():        # jump straight to the end, as a still render does
+        sc.frame_set(sc.frame_end); m = f.rigmap.get_map(r)
+        hips = r.matrix_world @ r.pose.bones[f.rigmap.get_map(r)['hips']].head
+        return max(np.linalg.norm(shape_of(o).mean(0)[:2] - np.array(hips)[:2]) for o in worn)
+    assert not any(f.wardrobe.cloth_modifier(o).show_render for o in worn)
+    assert apart() < .2; ops().bake_cloth()
+    assert all(f.wardrobe.cloth_modifier(o).show_render for o in worn); assert apart() < .25, apart()
 
 
 def test_update_over_a_running_version():

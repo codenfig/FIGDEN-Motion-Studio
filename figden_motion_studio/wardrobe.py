@@ -1676,13 +1676,16 @@ def target_box(body, kind):
 
 # -- Physics cache -----------------------------------------------------------------------
 def show_physics(scene, worn):
-    """Calculating cloth while playing is far slower than real time, so the viewport shows it
-    only when it is baked or when the user asks for it. Rendering always uses it."""
+    """Use cloth physics only when it is baked or when the user asks for it.
+
+    Calculating it while playing is far slower than real time, and a render that starts in the
+    middle of an animation would leave clothes that are not baked behind.
+    """
     live = scene.figden_settings.playback == 'LIVE'
     for o in worn:
         m = cloth_modifier(o)
         if m:
-            m.show_viewport = live or m.point_cache.is_baked
+            m.show_viewport = m.show_render = live or m.point_cache.is_baked
 
 
 def refresh(scene, rig):
