@@ -87,3 +87,7 @@
 ## 2026-12-24: extreme-ratio CI verification
 - Verified branch HEAD a091241001ded6a5b074335f286034070e759997, push [run 51641270894](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51641270894), completed/success. Static-package job 159624287317 logs report 74 tests in 0.249s, OK, explicitly including test_projection_extreme_target_ratio, test_projection_tiny_mobility and test_projection_tiny_movable_gradient. Packaging and artifact upload succeeded. Blender-smoke job 159624287952 passed all five smoke scripts.
 - Stage 4 synthetic regression verified; fallback performance and production acceptance remain open. No local execution, production wiring, asset publication or production gate passage claimed.
+
+## 2026-12-25: synthetic fallback timing probe
+- Reverified branch baseline 4359bbabc9d0c14adca1b69abc4583f9a22d76ff and prior qualification ledger. Benchmark commit 80ad18a164be81f41a6c3c78c5b42cdc59f7498f adds unittest-discoverable ordinary and tiny-mobility projection timing, five repeats of 494 synthetic frames per case, pinned-vertex and target checks, and JSON timing output. No timing threshold or production acceptance inferred.
+- Push CI observation: {"result":{"workflow_runs":[]}}. No local execution or new passing tests claimed. Stage 4 remains open; production inputs and calibrated thresholds remain unverified. Synthetic frames are not the production 494-frame cache.
