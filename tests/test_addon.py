@@ -657,6 +657,41 @@ def test_speed_works_on_dances_and_clothes_stay_on():
     assert all(f.wardrobe.cloth_modifier(o).show_render for o in worn); assert apart() < .25, apart()
 
 
+def test_motions_are_smooth_and_playback_is_light():
+    import numpy as np
+    f = fresh(); W = f.wardrobe; ops().add_character(person='JABARI'); r = S().character; sc = bpy.context.scene
+    ops().do_motion(motion='WALK'); m = f.rigmap.get_map(r); n = sc.frame_end
+    def path(slot, a, b):
+        out = []
+        for i in range(a, b + 1):
+            sc.frame_set(i); out.append(list(r.matrix_world @ r.pose.bones[m[slot]].tail))
+        return np.array(out) * 1000
+    for slot in ('foot.L', 'foot.R', 'hand.L', 'head'):
+        p = path(slot, 1, n); lap = np.vstack([p[:-1], p[:6]])     # run over the loop point too
+        assert np.linalg.norm(np.diff(lap, 3, axis=0), axis=1).max() < 45, slot
+    S().travel = True; ops().apply_motion()     # a planted foot must not slide
+    p = path('foot.L', 1, sc.frame_end); down = p[:, 2] < p[:, 2].min() + 4
+    step = np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1)[down[1:] & down[:-1]]
+    assert len(step) > 8 and np.median(step) < 6, np.median(step)
+    body = f.rigging.detect_character(bpy.context, r)[0]
+    shown = [x for x in body.modifiers if x.type == 'MASK' and x.show_viewport]
+    assert [x.name for x in shown] == [W.PREVIEW] and not shown[0].show_render
+    assert all(x.show_render for x in body.modifiers if x.name.startswith(W.COVER))
+    a = len(shape_of(body)); S().playback = 'LIVE'; assert len(shape_of(body)) == a
+    assert W.PREVIEW not in body.modifiers and W.PREVIEW not in body.vertex_groups
+    solid = [x for o in W.garments(r) for x in o.modifiers if x.type == 'SOLIDIFY']
+    assert all(x.show_viewport for x in solid); S().playback = 'FAST'
+    assert not any(x.show_viewport for x in solid) and all(x.show_render for x in solid)
+    ops().take_off(garment=''); assert W.PREVIEW not in body.modifiers
+    hair = next(o for o in r.children if o.get('figden_part') == 'hair')
+    sc.frame_set(9); head = r.matrix_world @ r.pose.bones[m['head']].head
+    assert (hair.matrix_world @ hair.data.vertices[0].co - head).length < .45
+    # a subdivided character of the user's own is simplified in the viewport only
+    body.modifiers.new('Subdivision', 'SUBSURF').levels = 2; ops().do_motion(motion='WALK')
+    assert sc.render.use_simplify and sc.render.simplify_subdivision == 0
+    S().playback = 'LIVE'; assert not sc.render.use_simplify
+
+
 def test_update_over_a_running_version():
     """Installing over an older version in the same session must not mix old and new parts."""
     import importlib, types

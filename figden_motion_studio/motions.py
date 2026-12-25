@@ -5,7 +5,7 @@ returns a Pose. Add your own by writing one more function with the @motion decor
 Distances are in leg lengths and angles in degrees, so nothing depends on scale.
 """
 from collections import OrderedDict
-from math import cos, pi, sin
+from math import cos, exp, pi, sin
 from mathutils import Vector
 from .solver import (Arm, Foot, Pose, Skeleton, assign_action, rest_passive_bones,
                      rot, write_action)
@@ -514,6 +514,36 @@ def motion_items(self, context):
     return _ITEMS[cat]
 
 
+SOFT = .04          # seconds: how far every sudden change is spread out
+SPREAD = {'JUMP': .07, 'SALUTE': .06, 'KICK': .05, 'RUN': .028}
+TAPS = [(k * .75, exp(-.5 * (k * .75) ** 2)) for k in range(-3, 4)]
+
+
+def smooth_pose(sample, u, spread):
+    """The pose at `u`, averaged with its neighbours. Returns (pose, arm poses, weights).
+
+    Numbers are averaged before the legs are solved, so planted feet stay planted. Arms can
+    mix angles and reaching, so the solver averages their resulting rotations instead.
+    """
+    near = [sample(u + d * spread) for d, _ in TAPS]
+    total = sum(w for _, w in TAPS)
+    weights = [w / total for _, w in TAPS]
+    mid = near[len(near) // 2]
+    out = Pose()
+
+    def mean(get):
+        return sum(w * get(p) for w, p in zip(weights, near))
+    for n in ('shift', 'hips', 'chest', 'head'):
+        setattr(out, n, tuple(mean(lambda p: getattr(p, n)[i]) for i in range(3)))
+    out.knees = mean(lambda p: p.knees)
+    out.arm, out.curl = mid.arm, mid.curl
+    for s in 'LR':
+        out.shrug[s] = mean(lambda p: p.shrug[s])
+        for n in ('out', 'fwd', 'up', 'pitch', 'yaw', 'orbit'):
+            setattr(out.foot[s], n, mean(lambda p: getattr(p.foot[s], n)))
+    return out, [p.arm for p in near], weights
+
+
 def generate(rig, key, fps, start=1, cycles=1, speed=1.0, bpm=90.0, intensity=1.0,
              mirror=False, travel=False, step=2, place=(0.0, 0.0, 0.0)):
     """Build an Action for `rig`. Returns (action, place) with the ending position.
@@ -535,17 +565,19 @@ def generate(rig, key, fps, start=1, cycles=1, speed=1.0, bpm=90.0, intensity=1.
         d = forward * (distance * u)
         return left + d.x, back + d.y, heading + side * m.turn * ease(u if m.turn else 0)
 
+    def sample(u):
+        pose = m.func(u % 1.0 if m.loop else min(max(u, 0), 1), intensity)
+        return pose.mirrored() if mirror else pose
+
     samples = []
     for f in marks:
         u = f / total * cycles
-        pose = m.func(u if not m.loop else u % 1.0, intensity)
-        if mirror:
-            pose = pose.mirrored()
-        D, shift = skel.solve(pose, place_at(u))
+        pose, arms, weights = smooth_pose(sample, u, SPREAD.get(key, SOFT) * fps / total * cycles)
+        D, shift = skel.solve(pose, place_at(u), arms, weights)
         samples.append(skel.channels(D, shift))
     rest_passive_bones(rig, skel)
     action = write_action(rig, f'FIGDEN {m.label}', [start + f for f in marks], samples,
-                          skel.map['hips'])
+                          skel.map['hips'], smooth='LOOP' if m.loop else 'ONCE')
     end = place_at(cycles)
     action['figden_end'] = end
     return action, end

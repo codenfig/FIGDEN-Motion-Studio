@@ -4,7 +4,7 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio-1.3.1.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio-1.4.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio**.
 3. In the 3D Viewport press **N** and open the **FIGDEN** tab.
 
@@ -37,7 +37,7 @@ To use your own character instead, select it and click the eyedropper in **Chara
 - Set **Music BPM** (Animate → Motion Settings) to the tempo of your track. Dance and hip-hop motions follow it.
 - Switch **Play Now** to **Add to Sequence** to build a performance one click at a time.
 - Turn on **Move Forward** in Motion Settings to walk through the scene instead of on the spot.
-- **Fast** playback runs at full speed without calculating cloth physics. Click **Bake Cloth Physics** to see the physics at full speed and to have it in your render. Clothes that are not baked simply follow the body.
+- **Fast** playback runs at full speed without calculating cloth physics, the thickness of fabric, or subdivision. Renders still use thickness and subdivision. Click **Bake Cloth Physics** to see the physics at full speed and to have it in your render. Clothes that are not baked simply follow the body.
 - **Live Cloth** calculates physics while playing. It is much slower, and has to play from the first frame.
 - **Motion Speed** sets how quickly the character moves. Click the motion again after changing it. Leave it at 1 when a dance has to match the BPM of your track.
 

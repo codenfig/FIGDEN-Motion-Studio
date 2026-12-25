@@ -1688,6 +1688,57 @@ def show_physics(scene, worn):
             m.show_viewport = m.show_render = live or m.point_cache.is_baked
 
 
+PREVIEW = 'FIGDEN Preview'
+
+
+def rest_collision(rig):
+    """Baked cloth no longer needs a body to collide with."""
+    proxy = proxy_of(rig)
+    for m in proxy.modifiers if proxy else ():
+        if m.type == 'COLLISION':
+            m.show_viewport = False
+
+
+def lighten(scene, rig):
+    """Leave out of playback what nobody sees. Renders are not affected.
+
+    One mask replaces a mask per garment, fabric is shown without its thickness, and the
+    collision body rests until physics is wanted.
+    """
+    fast = scene.figden_settings.playback == 'FAST'
+    worn = garments(rig)
+    for o in worn:
+        for m in o.modifiers:
+            if m.type == 'SOLIDIFY' and m.name == SMOOTH:
+                m.show_viewport = not fast
+    proxy = proxy_of(rig)
+    live = any(m and m.show_viewport for m in map(cloth_modifier, worn))
+    for m in proxy.modifiers if proxy else ():
+        if m.type == 'COLLISION':
+            m.show_viewport = live
+    if proxy:
+        lifted = any(m.type == 'SHRINKWRAP' for o in worn for m in o.modifiers)
+        proxy.hide_viewport = not (live or lifted)
+    for mesh in [o for o in rig.children if o.type == 'MESH' and not o.get(TAG)]:
+        covers = [m for m in mesh.modifiers if m.type == 'MASK' and m.name.startswith(COVER)]
+        old = mesh.modifiers.get(PREVIEW)
+        if old:
+            mesh.modifiers.remove(old)
+        if PREVIEW in mesh.vertex_groups:
+            mesh.vertex_groups.remove(mesh.vertex_groups[PREVIEW])
+        for m in covers:
+            m.show_viewport = not fast
+        if fast and covers:
+            wanted = {mesh.vertex_groups[m.vertex_group].index for m in covers
+                      if m.vertex_group in mesh.vertex_groups}
+            ids = [v.index for v in mesh.data.vertices if any(g.group in wanted for g in v.groups)]
+            mesh.vertex_groups.new(name=PREVIEW).add(ids, 1, 'REPLACE')
+            m = mesh.modifiers.new(PREVIEW, 'MASK')
+            m.vertex_group, m.invert_vertex_group = PREVIEW, True
+            m.show_render = m.show_expanded = False
+            mesh.modifiers.move(len(mesh.modifiers) - 1, 0)     # hidden skin is not deformed
+
+
 def refresh(scene, rig):
     """Match physics to a new animation; an old bake would no longer fit."""
     worn = [o for o in garments(rig) if cloth_modifier(o)]
@@ -1696,6 +1747,7 @@ def refresh(scene, rig):
     for o in worn:
         last_frames(scene, o)
     show_physics(scene, worn)
+    lighten(scene, rig)
     return len(worn)
 
 
@@ -1707,7 +1759,10 @@ def bake(context, rig):
     for o in garments(rig):     # only what is shown can be baked
         if cloth_modifier(o):
             cloth_modifier(o).show_viewport = True
+    lighten(context.scene, rig)     # wakes the collision body
     context.view_layer.update()
     bpy.ops.ptcache.bake_all(bake=True)
     show_physics(context.scene, garments(rig))
+    if all(m.point_cache.is_baked for m in map(cloth_modifier, garments(rig)) if m):
+        rest_collision(rig)
     return n

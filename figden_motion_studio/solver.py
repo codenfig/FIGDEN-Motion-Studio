@@ -7,7 +7,8 @@ keeps feet planted instead of sliding.
 from math import radians, sqrt
 import re
 import bpy
-from mathutils import Matrix, Vector
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
 from .rigmap import SIDES, body_axes, check_rig, find_fingers, split_side
 
 DOWN = Vector((0, 0, -1))
@@ -97,6 +98,17 @@ def two_bone(start, target, a, b, pole, bend):
     mid = e * along + n * height
     hinge = n.cross(e) * -bend
     return _frame(mid, hinge), _frame(e * dist - mid, hinge)
+
+
+def mean_turn(turns, weights):
+    first = turns[len(turns) // 2].to_quaternion()
+    total = [0.0] * 4
+    for m, w in zip(turns, weights):
+        q = m.to_quaternion()
+        q.make_compatible(first)
+        for i in range(4):
+            total[i] += q[i] * w
+    return Quaternion(total).normalized().to_matrix()
 
 
 class Skeleton:
@@ -231,8 +243,11 @@ class Skeleton:
         hand = fore @ rot('Z', -spec.palm * k) @ rot('Y', spec.wrist * k)
         return [up, fore, hand]
 
-    def solve(self, pose, place=(0, 0, 0)):
-        """Return ({slot: body-space rotation}, hips offset). place = (left, back, heading)."""
+    def solve(self, pose, place=(0, 0, 0), arms=None, weights=None):
+        """Return ({slot: body-space rotation}, hips offset). place = (left, back, heading).
+
+        `arms` with `weights` gives several arm poses to average.
+        """
         H, D, u = self.head, {}, self.unit
         D['hips'] = torso(*pose.hips)
         D['chest'] = D['hips'] @ torso(*pose.chest)
@@ -254,7 +269,10 @@ class Skeleton:
                 ankle[s] = centre + around @ (ankle[s] - centre)
                 turn[s], yaw = around @ turn[s], around @ yaw
             D[f'foot.{s}'] = turn[s]
-            D[f'toe.{s}'] = yaw if 0 < f.pitch and f.up < .02 else turn[s]
+            # Toes stay flat while the heel lifts, and straighten as the foot leaves the ground.
+            lift = min(max(f.up / .07, 0), 1) if f.pitch > 0 else 1
+            toe = yaw @ rot('X', f.pitch * lift * lift * (3 - 2 * lift))
+            D[f'toe.{s}'] = rot('Z', f.orbit) @ toe if f.orbit else toe
         drop = 0
         for s in SIDES:
             hip = H['hips'] + shift + D['hips'] @ (H[f'thigh.{s}'] - H['hips'])
@@ -279,9 +297,9 @@ class Skeleton:
                             + C @ (H[f'upper_arm.{s}'] - joint))
         origin = dict(shoulders, chest=(shoulders['L'] + shoulders['R']) / 2, head=neck)
         for s in SIDES:
-            for part, r in zip(('upper_arm', 'forearm', 'hand'),
-                               self._arm(pose.arm[s], s, D, origin)):
-                D[f'{part}.{s}'] = r
+            tries = [self._arm(a[s], s, D, origin) for a in arms or [pose.arm]]
+            for part, turns in zip(('upper_arm', 'forearm', 'hand'), zip(*tries)):
+                D[f'{part}.{s}'] = turns[0] if len(turns) == 1 else mean_turn(turns, weights)
         for slot, c in self.canon.items():
             D[slot] = D[slot] @ c
         D['curl'] = pose.curl
@@ -347,8 +365,23 @@ def assign_action(rig, action):
             rig.animation_data.action_slot = slot
 
 
-def write_action(rig, name, frames, samples, hips, linear=False):
-    """samples: [(quats, hips location)] per frame, as returned by Skeleton.channels."""
+def slopes(frames, values, loop):
+    """Change per frame at every key, so that curves run through the keys without a hitch."""
+    f, v = np.asarray(frames, float), np.asarray(values, float)
+    step = np.diff(v) / np.diff(f)
+    gap = np.diff(f)
+    mid = (step[:-1] * gap[1:] + step[1:] * gap[:-1]) / (gap[:-1] + gap[1:])
+    first, last = step[0], step[-1]
+    if loop:            # the end of a loop runs on into its start
+        first = last = (step[0] * gap[-1] + step[-1] * gap[0]) / (gap[0] + gap[-1])
+    return np.concatenate([[first], mid, [last]])
+
+
+def write_action(rig, name, frames, samples, hips, linear=False, smooth=None):
+    """samples: [(quats, hips location)] per frame, as returned by Skeleton.channels.
+
+    smooth: 'LOOP' or 'ONCE' for generated motions, which get exact handles.
+    """
     action, curves, groups = new_action(rig, name)
     for bone in samples[0][0]:
         pb = rig.pose.bones[bone]
@@ -382,6 +415,12 @@ def write_action(rig, name, frames, samples, hips, linear=False):
                 keys = list(zip(frames, values))
                 if max(values) - min(values) < 1e-6:
                     keys = keys[:1]         # constant channel: one key is enough
+                if smooth and len(keys) > 2:
+                    # A quaternion can come back with the opposite sign: then it is no loop.
+                    whole = smooth == 'LOOP' and (prop == 'location' or sum(
+                        a * b for a, b in zip(rows[0], rows[-1])) > 0)
+                    smooth_keys(curves.new(path, index=i), group, frames, values, whole)
+                    continue
                 fc = curves.new(path, index=i)
                 fc.group = group
                 fc.keyframe_points.add(len(keys))
@@ -393,6 +432,26 @@ def write_action(rig, name, frames, samples, hips, linear=False):
     action.use_frame_range = True
     action.frame_start, action.frame_end = frames[0], frames[-1]
     return action
+
+
+def smooth_keys(fc, group, frames, values, loop):
+    fc.group = group
+    n = len(frames)
+    f, v = np.asarray(frames, float), np.asarray(values, float)
+    slope = slopes(f, v, loop)
+    gap = np.diff(f)
+    before, after = np.r_[gap[0], gap] / 3, np.r_[gap, gap[-1]] / 3
+    points = fc.keyframe_points
+    points.add(n)
+    kinds = points[0].bl_rna.properties
+    bezier = kinds['interpolation'].enum_items['BEZIER'].value
+    aligned = kinds['handle_left_type'].enum_items['ALIGNED'].value
+    points.foreach_set('interpolation', [bezier] * n)
+    points.foreach_set('handle_left_type', [aligned] * n)
+    points.foreach_set('handle_right_type', [aligned] * n)
+    points.foreach_set('co', np.column_stack([f, v]).ravel())
+    points.foreach_set('handle_left', np.column_stack([f - before, v - slope * before]).ravel())
+    points.foreach_set('handle_right', np.column_stack([f + after, v + slope * after]).ravel())
 
 
 def rest_passive_bones(rig, skeleton):

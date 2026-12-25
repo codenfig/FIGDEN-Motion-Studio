@@ -6,7 +6,7 @@ import json
 import os
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 PATH = os.path.join(os.path.dirname(__file__), 'characters.npz')
 PART = 'figden_part'        # hair, eyes and so on: belongs to a character, is not clothing
@@ -141,7 +141,19 @@ def create(context, key):
 
 def attach(obj, rig):
     obj.parent = rig
-    obj.modifiers.new('Armature', 'ARMATURE').object = rig
+    if [g.name for g in obj.vertex_groups] == ['head'] and not obj.data.shape_keys:
+        follow_head(obj, rig)
+    else:
+        obj.modifiers.new('Armature', 'ARMATURE').object = rig
+
+
+def follow_head(obj, rig):
+    """Rigid parts hang on the head bone, so their mesh never has to be calculated again."""
+    obj.parent_type, obj.parent_bone = 'BONE', 'head'
+    bone = rig.data.bones['head']
+    # Undo the bone's rest position; bone children start at its tail.
+    rest = bone.matrix_local @ Matrix.Translation((0, bone.length, 0))
+    obj.matrix_parent_inverse = rest.inverted()
 
 
 def weight_part(obj, points, body, z, names, kind):
@@ -161,6 +173,8 @@ def weight_part(obj, points, body, z, names, kind):
             head.add([i], x, 'REPLACE')
         if x < 1:
             chest.add([i], 1 - x, 'REPLACE')
+    if w.min() >= 1:        # short hair: nothing leans on the chest
+        obj.vertex_groups.remove(chest)
 
 
 def paint_underwear(z, names, mesh):

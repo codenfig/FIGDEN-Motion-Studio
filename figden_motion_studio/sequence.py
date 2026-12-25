@@ -35,8 +35,22 @@ def add_strip(rig, key, fps, start, fade, **options):
     strip.extrapolation = 'HOLD_FORWARD'
     if prev and fade > 0:
         length = strip.frame_end - strip.frame_start
-        strip.blend_in = min(fade, length)
+        ease_in(strip, start, min(fade, length))
     return strip
+
+
+def ease_in(strip, start, length):
+    """Fade gently: a straight fade starts and stops the body with a jerk."""
+    strip.use_animated_influence = True
+    curve = strip.fcurves.find('influence')
+    curve.keyframe_points.clear()
+    curve.keyframe_points.add(2)
+    for p, (f, v) in zip(curve.keyframe_points, ((start, 0), (start + length, 1))):
+        p.co = f, v
+        p.interpolation = 'BEZIER'
+        p.handle_left_type = p.handle_right_type = 'FREE'
+        p.handle_left, p.handle_right = (f - length * .45, v), (f + length * .45, v)
+    curve.update()
 
 
 def remove_last(rig):

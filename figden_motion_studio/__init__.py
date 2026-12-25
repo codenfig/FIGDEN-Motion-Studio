@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio',
     'author': 'FIGDEN',
-    'version': (1, 3, 1),
+    'version': (1, 4, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -98,7 +98,25 @@ def first_outfit(self, context):
 
 def change_playback(self, context):
     wardrobe.show_physics(context.scene, [o for o in context.scene.objects if o.get(wardrobe.TAG)])
+    for rig in {rigging.find_armature(o) for o in context.scene.objects if o.get(wardrobe.TAG)}:
+        if rig:
+            wardrobe.lighten(context.scene, rig)
+    simplify(context.scene)
     context.scene.frame_set(context.scene.frame_start)
+
+
+def simplify(scene):
+    """Subdivision multiplies the work of every frame: leave it to the render."""
+    r = scene.render
+    fast = scene.figden_settings.playback == 'FAST'
+    heavy = any(m.type == 'SUBSURF' and m.levels for o in scene.objects if o.type == 'MESH'
+                and rigging.find_armature(o) for m in o.modifiers)
+    if fast and heavy and not r.use_simplify:
+        r.use_simplify, r.simplify_subdivision = True, 0
+        scene['figden_simplify'] = True
+    elif not fast and scene.get('figden_simplify'):
+        r.use_simplify = False
+        del scene['figden_simplify']
 
 
 class FIGDEN_Settings(PropertyGroup):
@@ -322,6 +340,7 @@ def play(context):
         scene.sync_mode = 'FRAME_DROP'      # keep the right tempo even on a slow computer
     elif scene.figden_settings.playback == 'LIVE' and scene.sync_mode == 'FRAME_DROP':
         scene.sync_mode = 'NONE'            # physics needs every frame
+    simplify(scene)
     screen = context.screen
     if not bpy.app.background and screen and not screen.is_animation_playing:
         bpy.ops.screen.animation_play()
@@ -369,6 +388,7 @@ class Dressing(Base):
             message = self.dress(context, s, body)
         finally:
             body.free()
+        wardrobe.lighten(context.scene, rig)
         rigging.select_only(context, [rig], rig)
         # Physics always starts from the first frame.
         context.scene.frame_set(context.scene.frame_start if s.physics else frame)
@@ -524,6 +544,7 @@ class FIGDEN_OT_character(Base, Operator):
                     wardrobe.wear(context, body, key, physics=s.physics)
             finally:
                 body.free()
+            wardrobe.lighten(context.scene, rig)
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
         return f"{people[self.person]['label']} added"
@@ -636,6 +657,7 @@ class FIGDEN_OT_take_off(Base, Operator):
             raise ValueError('Nothing to take off')
         for o in items:
             wardrobe.take_off(rig, o)
+        wardrobe.lighten(context.scene, rig)
 
 
 class FIGDEN_OT_bake(Base, Operator):
