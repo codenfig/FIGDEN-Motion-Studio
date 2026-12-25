@@ -414,6 +414,7 @@ def test_cloth_really_moves():
     pick(f, 'GROOVE', cycles=1); ops().apply_motion()
     ops().wear(style='SKIRT')
     o = f.wardrobe.garments(r)[0]; m = f.wardrobe.cloth_modifier(o)
+    assert not m.show_viewport and m.show_render; S().playback = 'LIVE'; assert m.show_viewport
     for i in range(1, 31): bpy.context.scene.frame_set(i)
     a = shape_of(o); m.show_viewport = False; bpy.context.view_layer.update(); b = shape_of(o)
     d = np.linalg.norm(a - b, axis=1)
@@ -496,10 +497,14 @@ def test_bake_and_new_motion_unbakes():
     pick(f, 'WAVE_HELLO', cycles=1); ops().apply_motion()
     bpy.context.scene.frame_end = 20
     ops().wear(style='SKIRT'); ops().bake_cloth()
-    assert W.cloth_modifier(W.garments(r)[0]).point_cache.is_baked
+    m = W.cloth_modifier(W.garments(r)[0]); assert m.point_cache.is_baked and m.show_viewport
+    import numpy as np
+    o = W.garments(r)[0]; bpy.context.scene.frame_set(15); a = shape_of(o)
+    m.show_viewport = False; b = shape_of(o); m.show_viewport = True
+    assert np.abs(a - b).max() > .005, 'the bake holds no movement'
     pick(f, 'WALK'); ops().apply_motion()
     m = W.cloth_modifier(W.garments(r)[0])
-    assert not m.point_cache.is_baked and m.point_cache.frame_end == bpy.context.scene.frame_end
+    assert not m.show_viewport and not m.point_cache.is_baked and m.point_cache.frame_end == bpy.context.scene.frame_end
 
 
 def test_characters():

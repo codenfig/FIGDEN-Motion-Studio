@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio',
     'author': 'FIGDEN',
-    'version': (1, 2, 2),
+    'version': (1, 3, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -96,7 +96,16 @@ def first_outfit(self, context):
     self.outfit = outfit_items(self, context)[0][0]
 
 
+def change_playback(self, context):
+    wardrobe.show_physics(context.scene, [o for o in context.scene.objects if o.get(wardrobe.TAG)])
+    context.scene.frame_set(context.scene.frame_start)
+
+
 class FIGDEN_Settings(PropertyGroup):
+    playback: EnumProperty(name='Playback', update=change_playback, items=(
+        ('FAST', 'Fast', 'Smooth, full-speed playback. Clothes follow the body; baked cloth '
+                         'physics is shown too'),
+        ('LIVE', 'Live Cloth', 'Calculate cloth physics while playing. Much slower than real time')))
     scene: EnumProperty(name='Scene', items=quick.SCENE_ITEMS, default='RAP_SHOW')
     script: StringProperty(name='Actions', default='walk, turn, wave',
                            description='Actions in order, separated by commas. Add a number to '
@@ -306,6 +315,11 @@ class FIGDEN_OT_quick(Base, Operator):
 
 def play(context):
     """Start playback if a screen is available (there is none in background mode)."""
+    scene = context.scene
+    if scene.figden_settings.playback == 'FAST' and scene.sync_mode == 'NONE':
+        scene.sync_mode = 'FRAME_DROP'      # keep the right tempo even on a slow computer
+    elif scene.figden_settings.playback == 'LIVE' and scene.sync_mode == 'FRAME_DROP':
+        scene.sync_mode = 'NONE'            # physics needs every frame
     screen = context.screen
     if not bpy.app.background and screen and not screen.is_animation_playing:
         bpy.ops.screen.animation_play()
@@ -927,6 +941,8 @@ class FIGDEN_PT_animate(Tab, Panel):
         s = context.scene.figden_settings
         col = self.layout.column()
         col.row().prop(s, 'click', expand=True)
+        col.row().prop(s, 'playback', expand=True)
+        col.prop(s, 'speed', text='Motion Speed')
         col.grid_flow(columns=4, align=True).prop(s, 'category', expand=True)
         grid = col.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
         grid.scale_y = 1.25
@@ -945,7 +961,6 @@ class FIGDEN_PT_motion(Tab, Panel):
         s = context.scene.figden_settings
         sub = self.layout.column(align=True)
         sub.prop(s, 'intensity', slider=True)
-        sub.prop(s, 'speed')
         sub.prop(s, 'bpm', text='Music BPM')
         sub.prop(s, 'cycles')
         sub.prop(s, 'key_step')

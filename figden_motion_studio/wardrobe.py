@@ -558,6 +558,7 @@ def set_physics(context, obj, fabric, pin, size, gap):
     c.use_self_collision = False
     set_fabric(obj, fabric)
     last_frames(context.scene, obj)
+    show_physics(context.scene, [obj])
 
 
 def set_fabric(obj, fabric):
@@ -1674,6 +1675,16 @@ def target_box(body, kind):
 
 
 # -- Physics cache -----------------------------------------------------------------------
+def show_physics(scene, worn):
+    """Calculating cloth while playing is far slower than real time, so the viewport shows it
+    only when it is baked or when the user asks for it. Rendering always uses it."""
+    live = scene.figden_settings.playback == 'LIVE'
+    for o in worn:
+        m = cloth_modifier(o)
+        if m:
+            m.show_viewport = live or m.point_cache.is_baked
+
+
 def refresh(scene, rig):
     """Match physics to a new animation; an old bake would no longer fit."""
     worn = [o for o in garments(rig) if cloth_modifier(o)]
@@ -1681,6 +1692,7 @@ def refresh(scene, rig):
         bpy.ops.ptcache.free_bake_all()
     for o in worn:
         last_frames(scene, o)
+    show_physics(scene, worn)
     return len(worn)
 
 
@@ -1689,5 +1701,10 @@ def bake(context, rig):
     if not n:
         raise ValueError('No clothes with physics to calculate')
     object_mode(context)
+    for o in garments(rig):     # only what is shown can be baked
+        if cloth_modifier(o):
+            cloth_modifier(o).show_viewport = True
+    context.view_layer.update()
     bpy.ops.ptcache.bake_all(bake=True)
+    show_physics(context.scene, garments(rig))
     return n
