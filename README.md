@@ -1,37 +1,111 @@
-# FIGDEN Motion Studio — Phase 1
+# FIGDEN Motion Studio
 
-Installable Blender 4.3+ add-on for MPFB-compatible mesh detection, approximate humanoid skeleton generation, automatic-weight binding, bone pose keyframing and an extensible Blender Action library.
+One Blender add-on to add characters, dress them and animate them, mostly by clicking pictures. Blender 4.3 or newer.
 
-## Installation
+## Install
 
-1. Download the [FIGDEN add-on folder](https://github.com/codenfig/FIGDEN-Motion-Studio/tree/main/figden_motion_studio) from the repository.
-2. Create a ZIP with the **figden_motion_studio** directory at the ZIP root. It should contain `figden_motion_studio/__init__.py`, `figden_motion_studio/rigging.py` and `figden_motion_studio/motions.py`.
-3. In Blender 4.3+, choose **Edit → Preferences → Add-ons → menu → Install from Disk**, select the ZIP and enable **FIGDEN Motion Studio**.
-4. In the 3D Viewport, press **N**, then open the **FIGDEN** tab.
+1. Get `figden_motion_studio-1.2.2.zip` (or run `python build.py` to make it in `dist/`).
+2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio**.
+3. In the 3D Viewport press **N** and open the **FIGDEN** tab.
 
-For developers, copy the `figden_motion_studio` directory to the Blender version-specific `scripts/addons` folder.
+If an older version is installed, remove it first and restart Blender.
 
-## How to use
+## Quick start
 
-1. Generate a humanoid with MPFB and select its body mesh.
-2. Click **Detect MPFB Character**. Existing armatures are reused.
-3. For an unrigged upright human mesh, click **Create Basic Humanoid Rig**. This does not bind the mesh.
-4. For meshes already parented under the rig, click **Bind with Automatic Weights**. Inspect deformations and repair weight painting manually.
-5. Click **Enter Pose Mode**, manipulate bones and click **Key Full Pose**.
-6. For animation, load compatible Blender Actions into your scene, select one in the add-on, and click **Apply Animation Action**.
+1. **Characters**: click a portrait. The character arrives rigged and dressed.
+2. **Animate**: click **Walk**, **Afro Dance** or any other motion. It plays straight away.
+3. **Wardrobe**: click clothes to put them on, click again to take them off.
 
-## Scope and limitations
+To use your own character instead, select it and click the eyedropper in **Character**. If it has no skeleton, the first motion or garment you click rigs it for you. The mesh should stand upright and face the front view.
 
-- Rig contains **18 basic bones**, not MPFB-native Rigify controls. Finger bones, IK/FK, facial rigging, retargeting and lip-sync are **not implemented**.
-- Detection is compatible with MPFB output but does not prove character provenance.
-- The action library references actions already available in the Blend file; **no 100+ animations are bundled**.
-- Imported actions must use compatible bone names or they will not animate the target. BVH/FBX retargeting is planned for later phases.
-- Automatic weights may fail on complex/nonmanifold meshes. Save a backup before testing.
-- Python source has been syntax-checked separately; real Blender/MPFB integration has **not** yet been tested.
-- No paid APIs or licensed motion assets are included.
+## What it does
 
-## Files
+| Panel | Features |
+| --- | --- |
+| Character | Choose any character, auto-rig a mesh, correct bone recognition |
+| Characters | 12 rigged cartoon people with 6 faces, automatic blinking and a talking mouth |
+| My Characters | Add a character pack you own: the ZIP as downloaded, or an FBX, GLB, OBJ or BLEND file |
+| Animate | 60 one-click motions: walking, dance, hip-hop, gestures, emotions, action |
+| Ready-Made Scenes | 11 complete scenes, or type your own: `walk 4, wave, dance 10 seconds, bow` |
+| Wardrobe | 118 styles and 18 outfits for women and men, cut to fit whoever wears them, with cloth physics |
+| Sequence | Chain motions with crossfades |
+| Motion Capture | Import BVH or FBX, or copy animation from another rig |
+| Pose and IK | IK handles, IK/FK switching, pose keying |
 
-- `figden_motion_studio/__init__.py`: operators, sidebar UI and registration.
-- `figden_motion_studio/rigging.py`: mesh detection, armature creation and weight binding.
-- `figden_motion_studio/motions.py`: motion taxonomy and Blender Action management.
+**Tips**
+
+- Set **Music BPM** (Animate → Motion Settings) to the tempo of your track. Dance and hip-hop motions follow it.
+- Switch **Play Now** to **Add to Sequence** to build a performance one click at a time.
+- Turn on **Move Forward** in Motion Settings to walk through the scene instead of on the spot.
+- Click **Bake Cloth Physics** before rendering, or when playback is slow.
+- Physics starts at the first frame, so play from the beginning.
+
+## Your own characters
+
+**My Characters → Add Character Pack** turns a pack into a page of portraits. Click one to add it, rigged and ready to animate. While reading the pack, the add-on:
+
+- opens ZIPs inside the ZIP, and keeps one copy when the same character comes with and without a skeleton;
+- reconnects textures whose stored path points to the artist's computer, matching them by name;
+- rigs characters that have no skeleton, and separates files that hold a whole crowd;
+- straightens rigs that are stored facing sideways, and corrects the size.
+
+Processed characters are kept in Blender's data folder on your computer, so the original ZIP is only needed once. The add-on contains no characters from other people's packs. Check the licence of a pack before you publish work made with it.
+
+## Your own clothing
+
+**Wardrobe → My Own Clothing** fits clothing you own. Import an FBX, OBJ, GLB or BLEND file, or select meshes in the scene. Tops go to the upper body and trousers and skirts to the lower body, judged by name and shape. If it guesses wrong, choose the type yourself.
+
+## Limits
+
+- Clothes are simplified: no buttons, zips or stitching, and patterns show in Material Preview or Rendered view, not Solid view.
+- Clothes do not collide with hands and forearms, or with each other. Very fast or extreme poses can still show some clipping.
+- Children's and men's wear use the same catalogue; every garment adapts to the body.
+- Characters in My Characters keep the clothes that are part of their model. New clothes go over them, which suits hats and shoes best. A character modelled in underwear can wear anything, though layered suits fit less neatly on very muscular bodies.
+- Automatic rigging makes no finger bones, and needs an upright, two-armed, two-legged character.
+- Faces, blinking and talking work on the 12 included characters only. The talking mouth is generic, not lip-sync to a recording.
+- Generated Rigify control rigs are not supported. IK needs simple two-bone limbs, so MPFB's Default rig cannot use it.
+- Motions are generated in code. They are clean starting points, not motion capture.
+
+## Add your own
+
+A garment is one line in `styles.py`:
+
+```python
+add('RED_TEE', 'Red Tee', 'TOP', 'MW', RED, ease=30, sleeve=.36, hem=-.04, collar=RIB)
+```
+
+A motion is one function in `moves.py`:
+
+```python
+@motion('Nod Slowly', 'GESTURE', seconds=2.0, info='Slow yes')
+def nod_slowly(u, A):           # u = time in cycles, A = intensity
+    p = Pose()
+    p.head = (10 * A * wave(u), 0, 0)
+    return p
+```
+
+## Development
+
+| File | Purpose |
+| --- | --- |
+| `__init__.py` | Settings, operators, panels |
+| `cast.py`, `characters.npz` | Cartoon characters and faces |
+| `styles.py`, `wardrobe.py` | Clothes catalogue, tailoring and cloth physics |
+| `motions.py`, `moves.py`, `solver.py` | Motions and how they reach any skeleton |
+| `quick.py`, `sequence.py` | Scenes from words, sequencing |
+| `rigmap.py`, `rigging.py`, `controls.py` | Bone recognition, auto-rig, IK |
+| `library.py` | My Characters: reading, repairing and storing character packs |
+| `retarget.py` | BVH/FBX import and retargeting |
+
+Tests and the character builder need the `bpy` module and an [MPFB](https://github.com/makehumancommunity/mpfb2) checkout:
+
+```
+pip install bpy
+export MPFB_DATA=/path/to/mpfb2/src/mpfb/data
+python tests/test_addon.py
+python tools/make_characters.py
+```
+
+## Credits
+
+The characters start from the MakeHuman base mesh and shape targets, released as CC0 by the MakeHuman team. Proportions, faces, hair, clothes and motions are original to this project.

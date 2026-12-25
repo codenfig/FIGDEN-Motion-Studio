@@ -1,174 +1,1176 @@
-"""FIGDEN Motion Studio, Blender 4.3+ Phase 1 add-on."""
+"""FIGDEN Motion Studio: rig, dress, animate, retarget and sequence characters."""
 bl_info = {
-    'name':'FIGDEN Motion Studio',
-    'author':'FIGDEN',
-    'version':(0,1,0),
-    'blender':(4,3,0),
-    'location':'3D View > Sidebar > FIGDEN',
-    'description':'MPFB-compatible rigging tools and action-library architecture',
-    'category':'Animation',
+    'name': 'FIGDEN Motion Studio',
+    'author': 'FIGDEN',
+    'version': (1, 2, 2),
+    'blender': (4, 3, 0),
+    'location': '3D View > Sidebar > FIGDEN',
+    'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
+    'doc_url': 'https://github.com/codenfig/FIGDEN-Motion-Studio',
+    'category': 'Animation',
 }
+
+import sys
+# Blender runs this file again when a new version is installed over one that is in use. Parts of
+# the old version are still in memory then, and must not be mixed with the new files.
+for _name in [n for n in sys.modules if n.startswith(__name__ + '.')]:
+    del sys.modules[_name]
+    globals().pop(_name[len(__name__) + 1:], None)
+
+import os
 import bpy
-from bpy.props import PointerProperty, StringProperty
+import bpy.utils.previews
+from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty,
+                       FloatVectorProperty, IntProperty, PointerProperty, StringProperty)
 from bpy.types import Operator, Panel, PropertyGroup
-from .rigging import detect_character, find_armature, create_basic_rig, attach_meshes
-from .motions import list_actions, assign_action, add_pose_keyframes
+from bpy_extras.io_utils import ImportHelper
+from . import (rigmap, solver, motions, moves, rigging, controls, retarget, sequence, quick,
+               styles, wardrobe, cast, library)
+
+
+# -- Settings ------------------------------------------------------------------
+class FIGDEN_BoneSlot(PropertyGroup):
+    """`name` is the body part, `bone` the bone chosen by the user."""
+    bone: StringProperty(name='Bone')
+
+
+def is_character(self, obj):
+    return obj.type in {'MESH', 'ARMATURE'}
+
+
+def is_armature(self, obj):
+    return obj.type == 'ARMATURE'
+
+
+def pick_first_motion(self, context):
+    self.motion = motions.motion_items(self, context)[0][0]
+
+
+PICTURES = {}       # {'all': preview collection}
+
+
+def picture(key):
+    """Icon id of a garment's thumbnail (0 when there is none)."""
+    found = PICTURES.get('all')
+    return found[key].icon_id if found is not None and key in found else 0
+
+
+_OUTFITS = {}
+
+
+def refresh_library():
+    """Read the user's own characters and their pictures again."""
+    global LIBRARY
+    try:
+        LIBRARY = library.packs()
+    except OSError:
+        LIBRARY = {}
+    if 'mine' in PICTURES:
+        bpy.utils.previews.remove(PICTURES.pop('mine'))
+    PICTURES['mine'] = found = bpy.utils.previews.new()
+    for pack, names in LIBRARY.items():
+        for name in names:
+            path = library.picture_path(pack, name)
+            if os.path.isfile(path):
+                found.load(f'{pack}/{name}', path, 'IMAGE')
+
+
+LIBRARY = {}        # {pack: [character names]}, kept so that drawing never reads the disk
+_PACKS = []
+
+
+def pack_items(self, context):
+    _PACKS[:] = [(p, f'{p} ({len(n)})', '') for p, n in LIBRARY.items()] or [('NONE', 'No packs yet', '')]
+    return _PACKS
+
+
+def outfit_items(self, context):
+    if self.who not in _OUTFITS:        # Blender needs these strings kept alive
+        _OUTFITS[self.who] = [(k, o[0], ', '.join(styles.STYLES[i].label for i in o[2]), n)
+                              for n, (k, o) in enumerate((k, o) for k, o in styles.OUTFITS.items()
+                                                         if self.who in o[1])]
+    return _OUTFITS[self.who]
+
+
+def first_outfit(self, context):
+    self.outfit = outfit_items(self, context)[0][0]
+
 
 class FIGDEN_Settings(PropertyGroup):
-    character: PointerProperty(name='Character',type=bpy.types.Object)
-    motion: StringProperty(name='Action',default='')
-    rig_result: StringProperty(default='No character detected')
+    scene: EnumProperty(name='Scene', items=quick.SCENE_ITEMS, default='RAP_SHOW')
+    script: StringProperty(name='Actions', default='walk, turn, wave',
+                           description='Actions in order, separated by commas. Add a number to '
+                                       'repeat, seconds for a length, or fast / slow. Example: '
+                                       'walk 4, wave, dance 10 seconds, bow slowly')
+    who: EnumProperty(name='For', items=styles.WHO_ITEMS, update=first_outfit)
+    part: EnumProperty(name='Body Part', items=styles.PARTS)
+    outfit: EnumProperty(name='Outfit', items=outfit_items)
+    own_color: BoolProperty(name='My Color', description="Use this color instead of the garment's own")
+    color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1,
+                               default=(.5, .02, .03))
+    fabric: EnumProperty(name='Fabric', items=[('AUTO', 'Matching Fabric', 'Each garment keeps '
+                                                'its natural fabric')] + wardrobe.FABRIC_ITEMS)
+    own_type: EnumProperty(name='Type', items=wardrobe.TYPE_ITEMS)
+    click: EnumProperty(name='Click To', items=(
+        ('PLAY', 'Play Now', 'The motion replaces the current animation and starts playing'),
+        ('ADD', 'Add to Sequence', 'The motion is added after the previous one')))
+    pack: EnumProperty(name='Pack', items=pack_items)
+    dressed: BoolProperty(name='Dressed', default=True, description='Add characters with an outfit')
+    looseness: FloatProperty(name='Looseness', default=.5, min=0, max=1.5, subtype='FACTOR',
+                             description='0 is tight, 1 is baggy')
+    length: FloatProperty(name='Length', default=1, min=.5, max=1.4)
+    physics: BoolProperty(name='Cloth Physics', default=True,
+                          description='Clothes swing and fold as the character moves')
+    resize: BoolProperty(name='Resize to Fit', default=True,
+                         description='Move and scale the clothing onto the body when it is '
+                                     'far off')
+    character: PointerProperty(name='Character', type=bpy.types.Object, poll=is_character,
+                               description='Body mesh or rig. Leave empty to use the active object')
+    category: EnumProperty(name='Category', items=motions.CATEGORIES_ENUM,
+                           update=pick_first_motion)
+    motion: EnumProperty(name='Motion', items=motions.motion_items)
+    intensity: FloatProperty(name='Intensity', default=1, min=.2, max=1.6, soft_max=1.4,
+                             description='How big the movement is')
+    speed: FloatProperty(name='Speed', default=1, min=.2, max=4)
+    bpm: FloatProperty(name='BPM', default=90, min=40, max=240, precision=1,
+                       description='Tempo of your track. One motion beat equals one music beat')
+    cycles: IntProperty(name='Repeats', default=4, min=1, max=200)
+    mirror: BoolProperty(name='Mirror', description='Swap left and right')
+    travel: BoolProperty(name='Move Forward',
+                         description='Walk through the scene instead of on the spot')
+    key_step: IntProperty(name='Key Every', default=2, min=1, max=6, subtype='TIME',
+                          description='Frames between keys. Higher is easier to edit by hand, '
+                                      '1 is the most exact')
+    fit_timeline: BoolProperty(name='Fit Timeline', default=True,
+                               description='Set the scene frame range to the result')
+    fade: IntProperty(name='Crossfade', default=8, min=0, max=60, subtype='TIME',
+                      description='Frames of blending between sequence clips')
+    source: PointerProperty(name='Source Rig', type=bpy.types.Object, poll=is_armature)
+    in_place: BoolProperty(name='In Place', description='Remove travel across the ground')
+    keep_source: BoolProperty(name='Keep Imported Rig')
+    action: PointerProperty(name='Action', type=bpy.types.Action)
 
-class FIGDEN_OT_detect(Operator):
-    bl_idname='figden.detect_character'
-    bl_label='Detect MPFB Character'
-    bl_options={'REGISTER','UNDO'}
-    def execute(self,context):
-        s=context.scene.figden_settings
-        obj,rig=detect_character(context,s.character)
-        if not obj:
-            self.report({'WARNING'},'Select a character mesh or rig')
-            return {'CANCELLED'}
-        s.character=rig or obj
-        s.rig_result=('Rig: '+rig.name) if rig else ('Mesh: '+obj.name+' (unrigged)')
-        self.report({'INFO'},s.rig_result)
-        return {'FINISHED'}
 
-class FIGDEN_OT_rig(Operator):
-    bl_idname='figden.create_rig'
-    bl_label='Create Basic Humanoid Rig'
-    bl_options={'REGISTER','UNDO'}
-    def execute(self,context):
-        s=context.scene.figden_settings
-        obj,existing=detect_character(context,s.character)
-        if existing:
-            s.character=existing
-            s.rig_result='Reused rig: '+existing.name
-            return {'FINISHED'}
-        if not obj or obj.type!='MESH':
-            self.report({'ERROR'},'Select unrigged humanoid mesh')
-            return {'CANCELLED'}
+# -- Operators -----------------------------------------------------------------
+class Base:
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        s = context.scene.figden_settings
         try:
-            rig=create_basic_rig(context,obj)
-        except Exception as exc:
-            self.report({'ERROR'},str(exc))
+            message = self.run(context, s)
+        except (ValueError, RuntimeError) as exc:
+            self.report({'ERROR'}, str(exc).strip())
             return {'CANCELLED'}
-        s.character=rig
-        s.rig_result='Generated rig; weights NOT assigned'
+        if message:
+            self.report({'INFO'}, message)
         return {'FINISHED'}
 
-class FIGDEN_OT_bind(Operator):
-    bl_idname='figden.bind_mesh'
-    bl_label='Bind with Automatic Weights'
-    bl_options={'REGISTER','UNDO'}
-    def execute(self,context):
-        obj,rig=detect_character(context,context.scene.figden_settings.character)
+
+def chosen(context, s):
+    """The character field wins; if it was deleted or empty, use the active object."""
+    obj = s.character
+    if obj and obj.name not in context.scene.objects:
+        obj = None
+    return rigging.detect_character(context, obj)
+
+
+def need_rig(context, s):
+    _, rig = chosen(context, s)
+    if not rig:
+        raise ValueError('Select a rigged character, or use Auto-Rig first')
+    return rig
+
+
+def fps_of(scene):
+    return scene.render.fps / scene.render.fps_base
+
+
+def options(context, s):
+    m = motions.LIBRARY[s.motion]
+    return dict(cycles=s.cycles if m.loop else 1, speed=s.speed, bpm=s.bpm,
+                intensity=s.intensity, mirror=s.mirror, travel=s.travel, step=s.key_step)
+
+
+def fit(context, s, start, end):
+    if s.fit_timeline:
+        context.scene.frame_start, context.scene.frame_end = round(start), round(end)
+    rig = chosen(context, s)[1]
+    if rig:         # clothes have to be simulated again for the new movement
+        wardrobe.refresh(context.scene, rig)
+
+
+def prepare(context, rig):
+    """Generated motion is FK, so IK must let go or it would override the result."""
+    rigging.object_mode(context)
+    controls.set_influence(rig, 0)
+
+
+def drop_unused(action):
+    if action and action.name.startswith('FIGDEN ') and not action.users:
+        bpy.data.actions.remove(action)
+
+
+class FIGDEN_OT_detect(Base, Operator):
+    """Use the selected mesh or rig as the character"""
+    bl_idname = 'figden.detect_character'
+    bl_label = 'Use Selected'
+
+    def run(self, context, s):
+        mesh, rig = rigging.detect_character(context)
+        if not (mesh or rig):
+            raise ValueError('Select a character mesh or rig')
+        s.character = rig or mesh
         if not rig:
-            self.report({'ERROR'},'Create or select a rig first')
-            return {'CANCELLED'}
-        meshes=([obj] if obj and obj.type=='MESH' else
-                [x for x in rig.children_recursive if x.type=='MESH'])
+            return f'{mesh.name}: no rig yet. Use Auto-Rig'
+        found = rigmap.get_map(rig)
+        missing = rigmap.missing_slots(found)
+        return (f'{rig.name}: ' + (f'{len(missing)} body parts not recognised' if missing
+                                   else 'ready to animate'))
+
+
+class FIGDEN_OT_rig(Base, Operator):
+    """Fit a skeleton to the mesh and bind it. The mesh should stand upright facing -Y"""
+    bl_idname = 'figden.create_rig'
+    bl_label = 'Auto-Rig Character'
+
+    bind: BoolProperty(name='Bind Mesh', default=True)
+
+    def run(self, context, s):
+        mesh, rig = chosen(context, s)
+        if rig:
+            s.character = rig
+            return f'{rig.name} is already rigged'
+        if not mesh:
+            raise ValueError('Select the character mesh')
+        extra = [o for o in context.selected_objects
+                 if o.type == 'MESH' and not rigging.find_armature(o)]
+        meshes = list(dict.fromkeys([mesh] + extra
+                                    + [c for c in mesh.children_recursive if c.type == 'MESH']))
+        rig = rigging.create_basic_rig(context, mesh)
+        s.character = rig
+        if not self.bind:
+            return f'Created {rig.name}'
+        return bind_report(*rigging.attach_meshes(context, rig, meshes))
+
+
+def bind_report(count, repaired):
+    text = f'Bound {count} mesh(es)'
+    return text + (f'; {repaired} vertices used fallback weights, check them' if repaired else '')
+
+
+class FIGDEN_OT_bind(Base, Operator):
+    """Bind the selected meshes (clothes, hair, body) to the character's rig"""
+    bl_idname = 'figden.bind_mesh'
+    bl_label = 'Bind Selected Meshes'
+
+    def run(self, context, s):
+        meshes = [o for o in context.selected_objects if o.type == 'MESH']
+        rig = need_rig(context, s)
+        meshes = meshes or [c for c in rig.children_recursive if c.type == 'MESH']
         if not meshes:
-            self.report({'ERROR'},'No mesh parented to rig; select mesh and rig')
-            return {'CANCELLED'}
+            raise ValueError('Select the meshes to bind')
+        count, repaired = rigging.attach_meshes(context, rig, meshes)
+        return bind_report(count, repaired) if count else 'Those meshes are already bound'
+
+
+def ensure_rig(context, s):
+    """Rig of the character, auto-rigging an unrigged mesh so beginners can skip a step."""
+    mesh, rig = chosen(context, s)
+    if not (mesh or rig):
+        raise ValueError('Select your character first')
+    if not rig:
+        rig = rigging.create_basic_rig(context, mesh)
+        rigging.attach_meshes(context, rig, [mesh])
+    s.character = rig
+    return rig
+
+
+class FIGDEN_OT_quick(Base, Operator):
+    """Make a complete animation. Rigs the character first if needed, and replaces the
+    current sequence"""
+    bl_idname = 'figden.quick_animate'
+    bl_label = 'Create Animation'
+
+    def run(self, context, s):
+        steps = quick.parse(quick.SCRIPTS.get(s.scene, s.script), s.bpm)
+        rig = ensure_rig(context, s)
+        prepare(context, rig)
+        strip = quick.build(rig, steps, fps_of(context.scene), s.bpm, s.intensity, s.fade)
+        context.scene.frame_start, context.scene.frame_end = 1, round(strip.frame_end)
+        wardrobe.refresh(context.scene, rig)
+        context.scene.frame_set(1)
+        play(context)
+        return f'{len(steps)} actions, {strip.frame_end / fps_of(context.scene):.0f} seconds'
+
+
+def play(context):
+    """Start playback if a screen is available (there is none in background mode)."""
+    screen = context.screen
+    if not bpy.app.background and screen and not screen.is_animation_playing:
+        bpy.ops.screen.animation_play()
+
+
+class FIGDEN_OT_do_motion(Base, Operator):
+    """Click to animate the character"""
+    bl_idname = 'figden.do_motion'
+    bl_label = 'Do Motion'
+
+    motion: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        m = motions.LIBRARY.get(properties.motion)
+        return m.info if m else cls.__doc__
+
+    def run(self, context, s):
+        m = motions.LIBRARY.get(self.motion)
+        if not m:
+            raise ValueError('Choose a motion')
+        ensure_rig(context, s)
+        if s.category != m.category:
+            s.category = m.category
+        s.motion = m.key
+        s.cycles = quick.SHORT.get(m.key, 1)    # one bow, but several steps
+        op = FIGDEN_OT_motion if s.click == 'PLAY' else FIGDEN_OT_seq_add
+        message = op.run(self, context, s)
+        context.scene.frame_set(context.scene.frame_start)
+        play(context)
+        return message
+
+
+class Dressing(Base):
+    """Shared by the wardrobe: measures the body, runs, then cleans up."""
+    def run(self, context, s):
+        rig = ensure_rig(context, s)
+        mesh = rigging.detect_character(context, rig)[0]
+        if not mesh:
+            raise ValueError('This rig has no body mesh to dress')
+        rigging.object_mode(context)
+        frame = context.scene.frame_current
+        body = wardrobe.Body(context, mesh, rig)
         try:
-            count=attach_meshes(context,rig,meshes)
-        except Exception as exc:
-            self.report({'ERROR'},'Auto-weights: '+str(exc))
-            return {'CANCELLED'}
-        self.report({'INFO'},f'Bound {count} mesh(es); inspect weights')
-        return {'FINISHED'}
+            message = self.dress(context, s, body)
+        finally:
+            body.free()
+        rigging.select_only(context, [rig], rig)
+        # Physics always starts from the first frame.
+        context.scene.frame_set(context.scene.frame_start if s.physics else frame)
+        return message
 
-class FIGDEN_OT_pose_mode(Operator):
-    bl_idname='figden.pose_mode'
-    bl_label='Enter Pose Mode'
-    def execute(self,context):
-        rig=find_armature(context.scene.figden_settings.character or context.active_object)
-        if not rig:
-            self.report({'WARNING'},'Select a rig')
-            return {'CANCELLED'}
-        if context.object and context.object.mode!='OBJECT':
-            bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.object.select_all(action='DESELECT')
-        rig.select_set(True)
-        context.view_layer.objects.active=rig
+
+def tailoring(s):
+    return dict(looseness=s.looseness, length=s.length, physics=s.physics,
+                color=s.color if s.own_color else None,
+                fabric=None if s.fabric == 'AUTO' else s.fabric)
+
+
+class FIGDEN_OT_outfit(Dressing, Operator):
+    """Put on a complete outfit, made to measure. Replaces what is worn"""
+    bl_idname = 'figden.wear_outfit'
+    bl_label = 'Wear Outfit'
+
+    def dress(self, context, s, body):
+        for old in wardrobe.garments(body.rig):
+            wardrobe.take_off(body.rig, old)
+        name, _, items = styles.OUTFITS[s.outfit]
+        how = dict(tailoring(s), length=1.0, color=None)
+        for key in sorted(items, key=lambda k: styles.STYLES[k].order):
+            wardrobe.wear(context, body, key, **how)
+        return f'{name} outfit fitted'
+
+
+class FIGDEN_OT_wear(Dressing, Operator):
+    """Click to put it on, click again to take it off. It is cut to fit this character and
+    goes to the right part of the body by itself"""
+    bl_idname = 'figden.wear'
+    bl_label = 'Wear'
+
+    style: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        style = styles.STYLES.get(properties.style)
+        return f'{style.label}. Click to wear, click again to take off' if style else cls.__doc__
+
+    def dress(self, context, s, body):
+        style = styles.STYLES.get(self.style)
+        if not style:
+            raise ValueError('Choose a garment')
+        for old in wardrobe.garments(body.rig):
+            if old.get(wardrobe.TAG) == style.key:
+                wardrobe.take_off(body.rig, old)
+                wardrobe.settle_layers(body)
+                return f'{style.label} taken off'
+        wardrobe.wear(context, body, style.key, **tailoring(s))
+        return f'{style.label} fitted'
+
+
+class FIGDEN_OT_refit(Dressing, Operator):
+    """Make everything that is worn again, with the current looseness, fabric and physics"""
+    bl_idname = 'figden.refit'
+    bl_label = 'Apply to Worn Clothes'
+
+    def dress(self, context, s, body):
+        worn = sorted((o for o in wardrobe.garments(body.rig) if wardrobe.style_of(o)),
+                      key=lambda o: wardrobe.style_of(o).order)
+        if not worn:
+            raise ValueError('Put some clothes on first')
+        keys = [(o[wardrobe.TAG], tuple(o['figden_color'])) for o in worn]
+        for o in worn:
+            wardrobe.take_off(body.rig, o)
+        for key, color in keys:
+            how = tailoring(s)
+            wardrobe.wear(context, body, key, **dict(how, color=how['color'] or color))
+        return f'Refitted {len(keys)} item(s)'
+
+
+class FIGDEN_OT_fit_own(Dressing, Operator):
+    """Fit the selected clothing meshes to the character. Tops go to the upper body, trousers and
+    skirts to the lower body, and so on"""
+    bl_idname = 'figden.fit_clothing'
+    bl_label = 'Fit Selected Clothing'
+
+    def execute(self, context):
+        self.meshes = [o for o in context.selected_objects if o.type == 'MESH']
+        return super().execute(context)
+
+    def dress(self, context, s, body):
+        meshes = [o for o in self.meshes if o != body.mesh and not o.get(wardrobe.PROXY)]
+        if not meshes:
+            raise ValueError('Set the character first, then select the clothing to fit')
+        found = [wardrobe.fit_own(context, body, o, s.own_type, s.resize,
+                                  'COTTON' if s.fabric == 'AUTO' else s.fabric, s.physics)
+                 for o in meshes]
+        return 'Fitted as: ' + ', '.join(wardrobe.TYPES[k][0].lower() for k in found)
+
+
+class FIGDEN_OT_import_clothes(Dressing, Operator, ImportHelper):
+    """Bring in clothing you own (FBX, OBJ, GLB or BLEND) and fit it to the character"""
+    bl_idname = 'figden.import_clothing'
+    bl_label = 'Import Clothing File'
+
+    filter_glob: StringProperty(default='*.fbx;*.obj;*.glb;*.gltf;*.blend', options={'HIDDEN'})
+
+    def execute(self, context):
+        s = context.scene.figden_settings
+        mesh, rig = chosen(context, s)      # importing changes the selection
+        if rig or mesh:
+            s.character = rig or mesh
+        return super().execute(context)
+
+    def dress(self, context, s, body):
+        meshes = wardrobe.import_meshes(context, self.filepath)
+        # A whole collection cannot be worn at once: leave it beside the character to pick from.
+        if len(meshes) > 5:
+            x = body.rig.matrix_world.translation.x + body.world
+            for o in meshes:
+                o.matrix_world.translation.x += x
+            return f'Imported {len(meshes)} items. Select the ones you want and use Fit Selected'
+        fitted, skipped = [], []
+        for o in meshes:
+            try:
+                fitted.append(wardrobe.fit_own(
+                    context, body, o, s.own_type, s.resize,
+                    'COTTON' if s.fabric == 'AUTO' else s.fabric, s.physics))
+            except ValueError:
+                skipped.append(o.name)
+        if not fitted:
+            raise ValueError('Choose the clothing type, select ' + ', '.join(skipped)
+                             + ' and use Fit Selected Clothing')
+        return 'Fitted as: ' + ', '.join(wardrobe.TYPES[k][0].lower() for k in fitted) + (
+            f'. Not recognised: {", ".join(skipped)}' if skipped else '')
+
+
+class FIGDEN_OT_character(Base, Operator):
+    """Add this rigged character, dressed and ready to animate"""
+    bl_idname = 'figden.add_character'
+    bl_label = 'Add Character'
+
+    person: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        info = cast.meta().get('cast', {}).get(properties.person)
+        return info['info'] + '. Click to add' if info else cls.__doc__
+
+    def run(self, context, s):
+        people = cast.meta().get('cast', {})
+        if self.person not in people:
+            raise ValueError('Choose a character')
+        rigging.object_mode(context)
+        mesh, rig = cast.create(context, self.person)
+        s.character = rig
+        if s.dressed:
+            body = wardrobe.Body(context, mesh, rig)
+            try:
+                for key in sorted(people[self.person]['outfit'], key=lambda k: styles.STYLES[k].order):
+                    wardrobe.wear(context, body, key, physics=s.physics)
+            finally:
+                body.free()
+        rigging.select_only(context, [rig], rig)
+        context.scene.frame_set(context.scene.frame_start)
+        return f"{people[self.person]['label']} added"
+
+
+class FIGDEN_OT_add_pack(Base, Operator, ImportHelper):
+    """Choose a character pack you own (the downloaded ZIP works as it is) or one FBX, GLB, OBJ or BLEND file. Characters without a skeleton are rigged automatically"""
+    bl_idname = 'figden.add_pack'
+    bl_label = 'Add Character Pack'
+    bl_options = {'UNDO'}
+
+    filter_glob: StringProperty(default='*.zip;*.fbx;*.glb;*.gltf;*.obj;*.blend', options={'HIDDEN'})
+
+    def run(self, context, s):
+        path = bpy.path.abspath(self.filepath)
+        if not os.path.isfile(path):
+            raise ValueError('Choose a file')
+        wm = context.window_manager
+        wm.progress_begin(0, 1000)
+        try:
+            pack, names, failed = library.add_pack(
+                context, path, lambda done, total: wm.progress_update(int(1000 * done / total)))
+        except OSError as exc:
+            raise ValueError(f'The pack could not be stored: {exc}') from exc
+        finally:
+            wm.progress_end()
+        refresh_library()
+        s.pack = pack
+        note = f'{len(names)} characters ready' if len(names) > 1 else f'{names[0]} is ready'
+        if failed:
+            self.report({'WARNING'}, 'Not recognised as people: ' + ', '.join(failed[:6])
+                        + (' ...' if len(failed) > 6 else ''))
+        return note + '. Click one to add it'
+
+
+class FIGDEN_OT_my_character(Base, Operator):
+    """Add this character to the scene, rigged and ready to animate"""
+    bl_idname = 'figden.add_my_character'
+    bl_label = 'Add My Character'
+
+    pack: StringProperty(options={'SKIP_SAVE'})
+    person: StringProperty(options={'SKIP_SAVE'})
+
+    def run(self, context, s):
+        rigging.object_mode(context)
+        rig = library.add_character(context, self.pack, self.person,
+                                    lambda half: cast.free_spot(context, half))
+        s.character = rig
+        rigging.select_only(context, [rig], rig)
+        return f'{self.person} added'
+
+
+class FIGDEN_OT_remove_pack(Base, Operator):
+    """Remove this pack from My Characters. Your original file and characters already in scenes stay"""
+    bl_idname = 'figden.remove_pack'
+    bl_label = 'Remove Pack from List'
+    bl_options = {'REGISTER'}
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def run(self, context, s):
+        pack = s.pack
+        library.remove_pack(pack)
+        refresh_library()
+        if LIBRARY:
+            s.pack = next(iter(LIBRARY))
+        return f'{pack} removed from the list'
+
+
+class FIGDEN_OT_face(Base, Operator):
+    """Change the face, and key it at the current frame when Auto Keying is on"""
+    bl_idname = 'figden.set_face'
+    bl_label = 'Set Face'
+
+    face: StringProperty(options={'SKIP_SAVE'})
+
+    def run(self, context, s):
+        key = context.scene.tool_settings.use_keyframe_insert_auto
+        if self.face not in {f[0] for f in cast.FACES}:
+            raise ValueError('Choose a face')
+        cast.set_face(need_rig(context, s), self.face, context.scene.frame_current if key else None)
+
+
+class FIGDEN_OT_blink(Base, Operator):
+    """Add natural blinking over the whole animation"""
+    bl_idname = 'figden.auto_blink'
+    bl_label = 'Auto Blink'
+
+    talk: BoolProperty(name='Talking Mouth', options={'SKIP_SAVE'})
+
+    def run(self, context, s):
+        scene = context.scene
+        n = cast.blink_and_talk(need_rig(context, s), scene.frame_start, scene.frame_end,
+                                fps_of(scene), self.talk)
+        return f'{n} blinks added'
+
+
+class FIGDEN_OT_take_off(Base, Operator):
+    """Remove this garment. Clothing you made yourself is kept, but let go"""
+    bl_idname = 'figden.take_off'
+    bl_label = 'Take Off'
+
+    garment: StringProperty()
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        items = [o for o in wardrobe.garments(rig) if self.garment in ('', o.name)]
+        if not items:
+            raise ValueError('Nothing to take off')
+        for o in items:
+            wardrobe.take_off(rig, o)
+
+
+class FIGDEN_OT_bake(Base, Operator):
+    """Calculate the cloth for the whole animation, so it plays smoothly and renders right.
+    Blender is busy until it finishes"""
+    bl_idname = 'figden.bake_cloth'
+    bl_label = 'Bake Cloth Physics'
+
+    def run(self, context, s):
+        n = wardrobe.bake(context, need_rig(context, s))
+        context.scene.frame_set(context.scene.frame_start)
+        return f'Baked {n} garment(s)'
+
+
+class FIGDEN_OT_edit_map(Base, Operator):
+    """List the body parts so that wrong or missing bones can be corrected"""
+    bl_idname = 'figden.edit_mapping'
+    bl_label = 'Edit Bone Mapping'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        found = rigmap.get_map(rig)
+        rig.figden_bones.clear()
+        for slot in rigmap.SLOTS:
+            item = rig.figden_bones.add()
+            item.name, item.bone = slot, found.get(slot, '')
+
+
+class FIGDEN_OT_reset_map(Base, Operator):
+    """Forget manual corrections and recognise the bones automatically"""
+    bl_idname = 'figden.reset_mapping'
+    bl_label = 'Back to Automatic'
+
+    def run(self, context, s):
+        need_rig(context, s).figden_bones.clear()
+
+
+class FIGDEN_OT_motion(Base, Operator):
+    """Animate the character with this motion"""
+    bl_idname = 'figden.apply_motion'
+    bl_label = 'Apply Motion'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        prepare(context, rig)
+        old = rig.animation_data.action if rig.animation_data else None
+        start = context.scene.frame_current if not s.fit_timeline else 1
+        action = motions.apply_motion(rig, s.motion, fps_of(context.scene), start=start,
+                                      **options(context, s))
+        drop_unused(old)
+        fit(context, s, *action.frame_range)
+        context.scene.frame_set(start)
+        return (f'{motions.LIBRARY[s.motion].label}: '
+                f'{round(action.frame_range[1] - action.frame_range[0])} frames')
+
+
+class FIGDEN_OT_seq_add(Base, Operator):
+    """Add this motion to the end of the sequence. It continues from the last position"""
+    bl_idname = 'figden.sequence_add'
+    bl_label = 'Add to Sequence'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        prepare(context, rig)
+        strip = sequence.add_strip(rig, s.motion, fps_of(context.scene), 1, s.fade,
+                                   **options(context, s))
+        fit(context, s, 1, strip.frame_end)
+        return f'{strip.name}: frames {round(strip.frame_start)} to {round(strip.frame_end)}'
+
+
+class FIGDEN_OT_seq_undo(Base, Operator):
+    """Remove the last clip"""
+    bl_idname = 'figden.sequence_remove'
+    bl_label = 'Remove Last'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        if not sequence.remove_last(rig):
+            raise ValueError('The sequence is empty')
+        strip = sequence.last_strip(rig)
+        if strip:
+            fit(context, s, 1, strip.frame_end)
+
+
+class FIGDEN_OT_seq_clear(Base, Operator):
+    """Remove every clip in the sequence"""
+    bl_idname = 'figden.sequence_clear'
+    bl_label = 'Clear'
+
+    def run(self, context, s):
+        return f'Removed {sequence.clear(need_rig(context, s))} clip(s)'
+
+
+class FIGDEN_OT_retarget(Base, Operator):
+    """Copy the source rig's animation onto the character"""
+    bl_idname = 'figden.retarget'
+    bl_label = 'Copy Animation'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        if not s.source:
+            raise ValueError('Choose a source rig')
+        prepare(context, rig)
+        action = retarget.retarget(context, s.source, rig, 1, s.key_step, s.in_place)
+        fit(context, s, *action.frame_range)
+        return f'Copied {round(action.frame_range[1])} frames'
+
+
+class FIGDEN_OT_import(Base, Operator, ImportHelper):
+    """Import motion capture and copy it onto the character"""
+    bl_idname = 'figden.import_motion'
+    bl_label = 'Import BVH / FBX'
+
+    filter_glob: StringProperty(default='*.bvh;*.fbx', options={'HIDDEN'})
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        prepare(context, rig)
+        source, new, actions = retarget.import_file(context, self.filepath)
+        try:
+            action = retarget.retarget(context, source, rig, 1, s.key_step, s.in_place)
+        finally:
+            if s.keep_source:
+                s.source = source
+            else:
+                retarget.cleanup(new, actions)
+            rigging.select_only(context, [rig], rig)
+        fit(context, s, *action.frame_range)
+        return f'Imported {round(action.frame_range[1])} frames'
+
+
+class FIGDEN_OT_action(Base, Operator):
+    """Assign an Action from this file. Its bone names must match this rig"""
+    bl_idname = 'figden.apply_action'
+    bl_label = 'Assign Action'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        if not s.action:
+            raise ValueError('Choose an Action')
+        solver.assign_action(rig, s.action)
+        fit(context, s, *s.action.frame_range)
+
+
+class FIGDEN_OT_pose_mode(Base, Operator):
+    """Select the rig and start posing"""
+    bl_idname = 'figden.pose_mode'
+    bl_label = 'Pose Mode'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        rigging.select_only(context, [rig], rig)
         bpy.ops.object.mode_set(mode='POSE')
-        return {'FINISHED'}
 
-class FIGDEN_OT_key_pose(Operator):
-    bl_idname='figden.key_pose'
-    bl_label='Key Full Pose'
-    bl_options={'REGISTER','UNDO'}
-    def execute(self,context):
-        rig=find_armature(context.scene.figden_settings.character or context.active_object)
-        if not rig:
-            self.report({'WARNING'},'Select a rig')
-            return {'CANCELLED'}
-        count=add_pose_keyframes(rig,context.scene.frame_current)
-        self.report({'INFO'},f'Keyed {count} bones')
-        return {'FINISHED'}
 
-class FIGDEN_OT_action(Operator):
-    bl_idname='figden.apply_action'
-    bl_label='Apply Animation Action'
-    bl_options={'REGISTER','UNDO'}
-    def execute(self,context):
-        s=context.scene.figden_settings
-        rig=find_armature(s.character or context.active_object)
-        if not rig or not assign_action(rig,s.motion):
-            self.report({'WARNING'},'Select a rig and a loaded Blender Action')
-            return {'CANCELLED'}
-        self.report({'INFO'},'Action assigned; bone names must match')
-        return {'FINISHED'}
+class FIGDEN_OT_key_pose(Base, Operator):
+    """Key every bone at the current frame"""
+    bl_idname = 'figden.key_pose'
+    bl_label = 'Key Full Pose'
 
-class FIGDEN_OT_refresh(Operator):
-    bl_idname='figden.refresh_actions'
-    bl_label='Find Available Actions'
-    def execute(self,context):
-        names=list_actions()
-        if names and not context.scene.figden_settings.motion:
-            context.scene.figden_settings.motion=names[0]
-        self.report({'INFO'},f'{len(names)} Action(s) loaded')
-        return {'FINISHED'}
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        frame = context.scene.frame_current
+        paths = {'QUATERNION': 'rotation_quaternion', 'AXIS_ANGLE': 'rotation_axis_angle'}
+        for pb in rig.pose.bones:
+            for path in ('location', paths.get(pb.rotation_mode, 'rotation_euler'), 'scale'):
+                pb.keyframe_insert(path, frame=frame, group=pb.name)
+        return f'Keyed {len(rig.pose.bones)} bones at frame {frame}'
 
-class FIGDEN_PT_main(Panel):
-    bl_label='FIGDEN Motion Studio'
-    bl_idname='FIGDEN_PT_main'
-    bl_space_type='VIEW_3D'
-    bl_region_type='UI'
-    bl_category='FIGDEN'
-    def draw(self,context):
-        col=self.layout.column(align=True)
-        s=context.scene.figden_settings
-        col.prop(s,'character')
-        col.operator('figden.detect_character',icon='VIEWZOOM')
-        col.label(text=s.rig_result[:64])
+
+class FIGDEN_OT_reset_pose(Base, Operator):
+    """Detach the current Action and return every bone to its rest pose"""
+    bl_idname = 'figden.reset_pose'
+    bl_label = 'Reset Pose'
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        if rig.animation_data:
+            rig.animation_data.action = None
+        for pb in rig.pose.bones:
+            pb.matrix_basis.identity()
+
+
+class FIGDEN_OT_add_ik(Base, Operator):
+    """Add IK handles for hands and feet, with elbow and knee pointers"""
+    bl_idname = 'figden.add_ik'
+    bl_label = 'Add IK Controls'
+
+    def run(self, context, s):
+        controls.add_ik(context, need_rig(context, s))
+        return 'IK controls added'
+
+
+class FIGDEN_OT_switch(Base, Operator):
+    """Switch between IK and FK while keeping the current pose"""
+    bl_idname = 'figden.switch_ik'
+    bl_label = 'Switch IK / FK'
+
+    ik: BoolProperty(name='IK')
+
+    def run(self, context, s):
+        rig = need_rig(context, s)
+        (controls.to_ik if self.ik else controls.to_fk)(context, rig)
+
+
+class FIGDEN_OT_remove_ik(Base, Operator):
+    """Remove the IK controls and keep the pose"""
+    bl_idname = 'figden.remove_ik'
+    bl_label = 'Remove IK'
+
+    def run(self, context, s):
+        controls.remove_ik(context, need_rig(context, s))
+
+
+# -- Panels --------------------------------------------------------------------
+class Tab:
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'FIGDEN'
+
+
+class FIGDEN_PT_main(Tab, Panel):
+    bl_label = 'Character'
+    bl_idname = 'FIGDEN_PT_main'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        row = col.row(align=True)
+        row.prop(s, 'character', text='')
+        row.operator('figden.detect_character', text='', icon='EYEDROPPER')
+        mesh, rig = chosen(context, s)
+        if rig:
+            missing = rigmap.missing_slots(rigmap.get_map(rig))
+            if missing:
+                col.label(text=f'{len(missing)} body parts not recognised', icon='ERROR')
+            else:
+                col.label(text=f'{rig.name}: ready', icon='CHECKMARK')
+            col.operator('figden.bind_mesh', icon='MOD_ARMATURE')
+        elif mesh:
+            col.label(text=f'{mesh.name}: no rig yet', icon='INFO')
+            big = col.column()
+            big.scale_y = 1.4
+            big.operator('figden.create_rig', icon='ARMATURE_DATA')
+        else:
+            col.label(text='Select a character', icon='INFO')
+
+
+class FIGDEN_PT_cast(Tab, Panel):
+    bl_label = 'Characters'
+    bl_idname = 'FIGDEN_PT_cast'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
+        for key, info in cast.meta().get('cast', {}).items():
+            cell = grid.column(align=True)
+            icon = picture('CAST_' + key)
+            if icon:
+                cell.template_icon(icon_value=icon, scale=5)
+            cell.operator('figden.add_character', text=info['label']).person = key
+        col.prop(s, 'dressed')
+        rig = chosen(context, s)[1]
+        if rig and rig.get('figden_character'):
+            col.label(text='Face')
+            grid = col.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+            for key, label, _ in cast.FACES:
+                grid.operator('figden.set_face', text=label).face = key
+            row = col.row(align=True)
+            row.operator('figden.auto_blink').talk = False
+            row.operator('figden.auto_blink', text='Blink and Talk').talk = True
+
+
+class FIGDEN_PT_mine(Tab, Panel):
+    bl_label = 'My Characters'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.operator('figden.add_pack', icon='IMPORT')
+        if not LIBRARY:
+            col.label(text='ZIP, FBX, GLB, OBJ or BLEND')
+            return
+        row = col.row(align=True)
+        row.prop(s, 'pack', text='')
+        row.operator('figden.remove_pack', text='', icon='X')
+        pictures = PICTURES.get('mine')
+        grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True, align=True)
+        for name in LIBRARY.get(s.pack, ()):
+            cell = grid.column(align=True)
+            key = f'{s.pack}/{name}'
+            icon = pictures[key].icon_id if pictures is not None and key in pictures else 0
+            if icon:
+                cell.template_icon(icon_value=icon, scale=4.5)
+            op = cell.operator('figden.add_my_character', text=name)
+            op.pack, op.person = s.pack, name
+
+
+class FIGDEN_PT_animate(Tab, Panel):
+    bl_idname = 'FIGDEN_PT_animate'
+    bl_label = 'Animate'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.row().prop(s, 'click', expand=True)
+        col.grid_flow(columns=4, align=True).prop(s, 'category', expand=True)
+        grid = col.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
+        grid.scale_y = 1.25
+        for m in motions.LIBRARY.values():
+            if m.category == s.category:
+                grid.operator('figden.do_motion', text=m.label).motion = m.key
+        col.operator('screen.animation_play', text='Play / Stop', icon='PLAY')
+
+
+class FIGDEN_PT_motion(Tab, Panel):
+    bl_label = 'Motion Settings'
+    bl_parent_id = 'FIGDEN_PT_animate'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        sub = self.layout.column(align=True)
+        sub.prop(s, 'intensity', slider=True)
+        sub.prop(s, 'speed')
+        sub.prop(s, 'bpm', text='Music BPM')
+        sub.prop(s, 'cycles')
+        sub.prop(s, 'key_step')
+        col = self.layout.column()
+        row = col.row()
+        row.prop(s, 'mirror')
+        row.prop(s, 'travel')
+        col.prop(s, 'fit_timeline')
+        col.operator('figden.apply_motion', text='Apply Again', icon='FILE_REFRESH')
+
+
+class FIGDEN_PT_quick(Tab, Panel):
+    bl_label = 'Ready-Made Scenes'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.prop(s, 'scene', text='')
+        if s.scene == 'CUSTOM':
+            col.prop(s, 'script', text='')
+            col.label(text='Example: walk 4, wave, dance, bow')
+        else:
+            col.label(text=quick.SCRIPTS[s.scene])
+        big = col.column()
+        big.scale_y = 1.5
+        big.operator('figden.quick_animate', icon='PLAY')
+
+
+class FIGDEN_PT_wardrobe(Tab, Panel):
+    bl_idname = 'FIGDEN_PT_wardrobe'
+    bl_label = 'Wardrobe'
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        rig = chosen(context, s)[1]
+        worn = wardrobe.garments(rig) if rig else []
+        on = {o[wardrobe.TAG] for o in worn}
+        col = self.layout.column()
+        row = col.row()
+        row.scale_y = 1.2
+        row.prop(s, 'who', expand=True)
+        row = col.row(align=True)
+        row.prop(s, 'outfit', text='')
+        row.operator('figden.wear_outfit', text='Wear Outfit', icon='MOD_CLOTH')
+        col.grid_flow(columns=3, align=True).prop(s, 'part', expand=True)
+        grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
+        for style in styles.listing(s.part, s.who):
+            cell = grid.column(align=True)
+            icon = picture(style.key)
+            if icon:
+                cell.template_icon(icon_value=icon, scale=4.2)
+            cell.operator('figden.wear', text=style.label,
+                          depress=style.key in on).style = style.key
+        if worn:
+            box = col.box().column(align=True)
+            for o in worn:
+                row = box.row(align=True)
+                style = wardrobe.style_of(o)
+                row.label(text=style.label if style else o.name, icon='MATCLOTH')
+                row.operator('figden.take_off', text='', icon='X').garment = o.name
+            box.operator('figden.take_off', text='Take Everything Off').garment = ''
+        if any(wardrobe.cloth_modifier(o) for o in worn):
+            col.operator('figden.bake_cloth', icon='PHYSICS')
+
+
+class FIGDEN_PT_tailor(Tab, Panel):
+    bl_label = 'Fit, Color and Fabric'
+    bl_parent_id = 'FIGDEN_PT_wardrobe'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.prop(s, 'physics')
+        sub = col.column(align=True)
+        sub.prop(s, 'looseness')
+        sub.prop(s, 'length')
+        col.prop(s, 'fabric', text='')
+        row = col.row()
+        row.prop(s, 'own_color')
+        sub = row.row()
+        sub.active = s.own_color
+        sub.prop(s, 'color', text='')
+        col.operator('figden.refit', icon='FILE_REFRESH')
+
+
+class FIGDEN_PT_own(Tab, Panel):
+    bl_label = 'My Own Clothing'
+    bl_parent_id = 'FIGDEN_PT_wardrobe'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.prop(s, 'own_type', text='')
+        col.prop(s, 'resize')
+        col.operator('figden.import_clothing', icon='IMPORT')
+        col.operator('figden.fit_clothing', icon='MOD_SHRINKWRAP')
+
+
+class FIGDEN_PT_mapping(Tab, Panel):
+    bl_label = 'Bone Mapping'
+    bl_parent_id = 'FIGDEN_PT_main'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return chosen(context, context.scene.figden_settings)[1] is not None
+
+    def draw(self, context):
+        rig = chosen(context, context.scene.figden_settings)[1]
+        col = self.layout.column(align=True)
+        if not rig.figden_bones:
+            col.operator('figden.edit_mapping', icon='BONE_DATA')
+            return
+        for item in rig.figden_bones:
+            row = col.split(factor=.38, align=True)
+            optional = item.name in rigmap.OPTIONAL
+            row.label(text=item.name.replace('_', ' ').capitalize(),
+                      icon='NONE' if item.bone or optional else 'ERROR')
+            row.prop_search(item, 'bone', rig.data, 'bones', text='')
+        col.operator('figden.reset_mapping', icon='LOOP_BACK')
+
+
+class FIGDEN_PT_sequence(Tab, Panel):
+    bl_label = 'Sequence'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        rig = chosen(context, s)[1]
+        col = self.layout.column()
+        strips = sorted((x for t in sequence.tracks(rig) for x in t.strips),
+                        key=lambda x: x.frame_start) if rig else []
+        for x in strips:
+            col.label(text=f'{x.name}   {round(x.frame_start)} - {round(x.frame_end)}',
+                      icon='ACTION')
+        if not strips:
+            col.label(text='Add motions to build a sequence')
+        col.prop(s, 'fade')
+        col.operator('figden.sequence_add', text='Add Last Motion Again', icon='ADD')
+        if strips:
+            if rig.animation_data.action:
+                col.label(text='Hidden by the active Action', icon='ERROR')
+                col.operator('figden.reset_pose', text='Show Sequence', icon='HIDE_OFF')
+            row = col.row(align=True)
+            row.operator('figden.sequence_remove', icon='REMOVE')
+            row.operator('figden.sequence_clear', icon='TRASH')
+
+
+class FIGDEN_PT_capture(Tab, Panel):
+    bl_label = 'Motion Capture'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_settings
+        col = self.layout.column()
+        col.operator('figden.import_motion', icon='IMPORT')
+        row = col.row()
+        row.prop(s, 'in_place')
+        row.prop(s, 'keep_source')
         col.separator()
-        col.label(text='Rigging')
-        col.operator('figden.create_rig',icon='ARMATURE_DATA')
-        col.operator('figden.bind_mesh',icon='MOD_VERTEX_WEIGHT')
+        col.label(text='From a rig in this scene')
+        col.prop(s, 'source', text='')
+        col.operator('figden.retarget', icon='COPYDOWN')
         col.separator()
-        col.label(text='Bone controls')
-        col.operator('figden.pose_mode',icon='POSE_HLT')
-        col.operator('figden.key_pose',icon='KEY_HLT')
-        col.separator()
-        col.label(text='Animation Actions')
-        col.prop_search(s,'motion',bpy.data,'actions',text='Action')
-        col.operator('figden.apply_action',icon='ACTION')
-        col.operator('figden.refresh_actions',icon='FILE_REFRESH')
-        col.label(text=f'{len(bpy.data.actions)} actions loaded')
+        col.label(text='From an Action in this file')
+        col.prop(s, 'action', text='')
+        col.operator('figden.apply_action', icon='ACTION')
 
-CLASSES=(FIGDEN_Settings,FIGDEN_OT_detect,FIGDEN_OT_rig,FIGDEN_OT_bind,
-         FIGDEN_OT_pose_mode,FIGDEN_OT_key_pose,FIGDEN_OT_action,
-         FIGDEN_OT_refresh,FIGDEN_PT_main)
+
+class FIGDEN_PT_pose(Tab, Panel):
+    bl_label = 'Pose and IK'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        rig = chosen(context, context.scene.figden_settings)[1]
+        col = self.layout.column()
+        row = col.row(align=True)
+        row.operator('figden.pose_mode', icon='POSE_HLT')
+        row.operator('figden.reset_pose', icon='LOOP_BACK')
+        col.operator('figden.key_pose', icon='KEY_HLT')
+        col.separator()
+        if rig and controls.has_ik(rig):
+            row = col.row(align=True)
+            row.operator('figden.switch_ik', text='Use IK').ik = True
+            row.operator('figden.switch_ik', text='Use FK').ik = False
+            col.operator('figden.remove_ik', icon='X')
+        else:
+            col.operator('figden.add_ik', icon='CON_KINEMATIC')
+
+
+CLASSES = (FIGDEN_BoneSlot, FIGDEN_Settings, FIGDEN_OT_detect, FIGDEN_OT_rig, FIGDEN_OT_bind,
+           FIGDEN_OT_quick, FIGDEN_OT_do_motion, FIGDEN_OT_outfit, FIGDEN_OT_wear,
+           FIGDEN_OT_refit, FIGDEN_OT_fit_own, FIGDEN_OT_import_clothes,
+           FIGDEN_OT_take_off, FIGDEN_OT_bake, FIGDEN_OT_character, FIGDEN_OT_add_pack, FIGDEN_OT_my_character,
+           FIGDEN_OT_remove_pack, FIGDEN_OT_face,
+           FIGDEN_OT_blink,
+           FIGDEN_OT_edit_map, FIGDEN_OT_reset_map, FIGDEN_OT_motion, FIGDEN_OT_seq_add,
+           FIGDEN_OT_seq_undo, FIGDEN_OT_seq_clear, FIGDEN_OT_retarget, FIGDEN_OT_import,
+           FIGDEN_OT_action, FIGDEN_OT_pose_mode, FIGDEN_OT_key_pose, FIGDEN_OT_reset_pose,
+           FIGDEN_OT_add_ik, FIGDEN_OT_switch, FIGDEN_OT_remove_ik, FIGDEN_PT_main,
+           FIGDEN_PT_mapping, FIGDEN_PT_cast, FIGDEN_PT_mine, FIGDEN_PT_animate, FIGDEN_PT_motion, FIGDEN_PT_quick,
+           FIGDEN_PT_wardrobe, FIGDEN_PT_tailor, FIGDEN_PT_own, FIGDEN_PT_sequence, FIGDEN_PT_capture,
+           FIGDEN_PT_pose)
+
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.figden_settings=PointerProperty(type=FIGDEN_Settings)
+    bpy.types.Scene.figden_settings = PointerProperty(type=FIGDEN_Settings)
+    bpy.types.Object.figden_bones = CollectionProperty(type=FIGDEN_BoneSlot)
+    PICTURES['all'] = found = bpy.utils.previews.new()
+    folder = os.path.join(os.path.dirname(__file__), 'thumbnails')
+    for key in [*styles.STYLES, *('CAST_' + k for k in cast.meta().get('cast', {}))]:
+        path = os.path.join(folder, key + '.png')
+        if os.path.isfile(path):
+            found.load(key, path, 'IMAGE')
+    refresh_library()
+
 
 def unregister():
-    if hasattr(bpy.types.Scene,'figden_settings'):
-        del bpy.types.Scene.figden_settings
+    while PICTURES:
+        bpy.utils.previews.remove(PICTURES.popitem()[1])
+    del bpy.types.Object.figden_bones
+    del bpy.types.Scene.figden_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

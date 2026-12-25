@@ -1,0 +1,691 @@
+"""Run with a Python that has the bpy module:  MPFB_DATA=.../mpfb/data python tests/test_addon.py"""
+import tempfile, traceback
+from math import degrees
+from fixtures import *
+
+RIGS = ('standard/rig.default', 'standard/rig.game_engine', 'standard/rig.cmu_mb',
+        'standard/rig.mixamo', 'standard/rig.mixamo_unity', 'rigify/rig.human')
+ops = lambda: bpy.ops.figden
+S = lambda: bpy.context.scene.figden_settings
+
+
+def start(rig='standard/rig.game_engine', weights=None):
+    f = fresh()
+    ob, c = human(True)
+    S().character = r = mpfb_rig(rig, ob, c, weights)
+    return f, ob, r
+
+
+def pick(f, key, **kw):
+    m = f.motions.LIBRARY[key]
+    S().category, S().motion = m.category, key
+    for k, v in kw.items():
+        setattr(S(), k, v)
+
+
+def at(rig, frame, bone, tail=False):
+    bpy.context.scene.frame_set(frame)
+    b = rig.pose.bones[bone]
+    return rig.matrix_world @ (b.tail if tail else b.head)
+
+
+def curves(action):
+    if hasattr(action, 'layers') and action.layers:
+        return [c for l in action.layers for s in l.strips for b in s.channelbags for c in b.fcurves]
+    return list(action.fcurves)
+
+
+def test_every_rig_is_recognised():
+    for name in RIGS:
+        f, ob, r = start(name)
+        m = f.rigmap.get_map(r)
+        assert not f.rigmap.missing_slots(m), (name, f.rigmap.missing_slots(m))
+        assert r.data.bones[m['hand.L']].head_local.x > 0
+        assert len(set(m.values())) == len(m), name
+        if 'cmu' not in name:
+            assert len(f.rigmap.find_fingers(r)) == 24, (name, len(f.rigmap.find_fingers(r)))
+
+
+def test_every_motion_on_every_rig():
+    for name in RIGS:
+        f, ob, r = start(name)
+        for key, m in f.motions.LIBRARY.items():
+            pick(f, key, cycles=2)
+            assert ops().apply_motion() == {'FINISHED'}
+            a = r.animation_data.action
+            s, e = map(round, a.frame_range)
+            if m.loop:      # first and last frame must match, or the loop pops
+                for b in ('head', 'hand.L', 'hand.R', 'foot.L'):
+                    bone = f.rigmap.get_map(r)[b]
+                    d = (at(r, s, bone, True) - at(r, e, bone, True)).length
+                    assert d < 2e-3, (name, key, b, d)
+            for c in curves(a):
+                assert all(abs(k.co[1]) < 50 for k in c.keyframe_points)
+    assert len([a for a in bpy.data.actions if a.name.startswith('FIGDEN')]) == 1
+
+
+def test_planted_feet_do_not_slide_or_sink():
+    f, ob, r = start()
+    ground = min(r.data.bones[b].tail_local.z for b in ('ball_l', 'ball_r'))
+    for key in ('WALK', 'STAGE_WALK', 'MARCH', 'SNEAK', 'RUN'):
+        pick(f, key, cycles=2, travel=True, key_step=1)
+        ops().apply_motion()
+        a, e = map(round, r.animation_data.action.frame_range)
+        ball = [at(r, i, 'ball_l') for i in range(a, e + 1)]
+        rest = r.data.bones['ball_l'].head_local.z
+        slide = [(p - q).to_2d().length for p, q in zip(ball, ball[1:])
+                 if abs(p.z - rest) < .002 and abs(q.z - rest) < .002]
+        assert len(slide) > 4, (key, len(slide))
+        slide.sort()
+        assert slide[int(len(slide) * .8)] < .006, (key, slide[-5:])
+        assert min(p.z for p in ball) > rest - .012, (key, min(p.z for p in ball) - rest)
+        assert ball[-1].y < ball[0].y - 1, key      # really moved forward
+
+
+def test_mirror_and_axes():
+    f, ob, r = start()
+    pick(f, 'POINT'); ops().apply_motion()
+    a = at(r, 30, 'hand_r')
+    assert a.y < -.35 and a.x < 0, a
+    S().mirror = True; ops().apply_motion()
+    b = at(r, 30, 'hand_l')
+    assert abs(b.x + a.x) < .02 and abs(b.y - a.y) < .02, (a, b)
+
+
+def test_bpm_sets_length():
+    f, ob, r = start()
+    pick(f, 'HEAD_NOD', bpm=120, cycles=4, mirror=False)      # 8 beats at 120 BPM = 4 s
+    ops().apply_motion()
+    e = r.animation_data.action.frame_range
+    assert abs((e[1] - e[0]) / bpy.context.scene.render.fps - 4) < .05
+
+
+def test_rotated_scaled_rig():
+    """Mixamo FBX files arrive Y-up, scaled to 0.01 and with Euler bones."""
+    f, ob, r = start('standard/rig.mixamo')
+    from mathutils import Matrix
+    r.data.transform(Matrix.Rotation(-1.5707963, 4, 'X')); r.data.transform(Matrix.Scale(100, 4))
+    r.rotation_euler.x = 1.5707963; r.scale = (.01,) * 3
+    for pb in r.pose.bones: pb.rotation_mode = 'XYZ'
+    bpy.context.view_layer.update()
+    pick(f, 'WALK', cycles=2, travel=True)
+    ops().apply_motion()
+    p, q = at(r, 1, 'mixamorig:Head'), at(r, bpy.context.scene.frame_end, 'mixamorig:Head')
+    assert q.y < p.y - 1.5 and abs(q.z - p.z) < .02 and p.z > 1.2, (p, q)
+
+
+def test_autorig_and_bind():
+    f = fresh(); ob, c = human(True)
+    ops().create_rig()
+    r = S().character
+    assert r.type == 'ARMATURE' and ob.find_armature() == r
+    assert r.data.bones['hand.L'].head_local.x > 0 > r.data.bones['hand.R'].head_local.x
+    for joint, bone, tol in (('l-shoulder', 'upper_arm.L', .06), ('l-elbow', 'forearm.L', .06),
+                             ('l-hand', 'hand.L', .06), ('l-knee', 'shin.L', .06),
+                             ('l-ankle', 'foot.L', .06), ('l-upper-leg', 'thigh.L', .06)):
+        d = (r.matrix_world @ r.data.bones[bone].head_local - c['joint-' + joint]).length
+        assert d < tol, (bone, d)
+    assert not ob.data.attributes.get('figden_id')
+    names = {b.name for b in r.data.bones}
+    assert not f.rigging.unweighted(ob, names)
+    # clothing added later
+    bpy.ops.mesh.primitive_cylinder_add(radius=.2, depth=.4, location=(0, 0, 1.1))
+    shirt = bpy.context.object
+    ops().bind_mesh()
+    assert shirt.find_armature() == r and not f.rigging.unweighted(shirt, names)
+    assert ops().bind_mesh() == {'FINISHED'}
+
+
+def test_autorig_while_offset_and_lowpoly():
+    f = fresh()
+    bpy.ops.mesh.primitive_cube_add(scale=(.3, .15, .9), location=(3, 2, .9))
+    ob = bpy.context.object
+    ops().create_rig()
+    r = S().character
+    assert abs(r.matrix_world.translation.x - 3) < .01
+    pick(f, 'WALK'); ops().apply_motion()
+    assert abs(at(r, 1, 'head').x - 3) < .2
+
+
+def test_ik():
+    f, ob, r = start()
+    pick(f, 'GROOVE'); ops().apply_motion()
+    bpy.context.scene.frame_set(20)
+    names = [n for k, n in f.rigmap.get_map(r).items() if k[:4] in ('hand', 'foot', 'fore', 'shin')]
+    before = {n: r.pose.bones[n].matrix.copy() for n in names}
+    ops().add_ik()
+    r.animation_data.action = None
+    def drift():
+        bpy.context.view_layer.update()
+        return max((r.pose.bones[n].head - before[n].to_translation()).length for n in names)
+    assert drift() < .012, drift()
+    ops().switch_ik(ik=False)
+    assert drift() < .012, drift()
+    ops().switch_ik(ik=True)
+    hand = r.pose.bones['FIGDEN_hand_IK.L']
+    goal = r.pose.bones['hand_l'].head + Vector((0, -.05, .1))
+    m = hand.matrix.copy(); m.translation = goal; hand.matrix = m
+    bpy.context.view_layer.update()
+    assert (r.pose.bones['hand_l'].head - goal).length < .01
+    ops().remove_ik()
+    assert not f.controls.has_ik(r) and 'FIGDEN_hand_IK.L' not in r.data.bones
+    # rigs with twist bones are refused with an explanation, not half-converted
+    f, ob, r = start('standard/rig.default')
+    try: ops().add_ik()
+    except RuntimeError as e: assert 'twist' in str(e)
+    else: raise AssertionError('expected a refusal')
+    assert not any(b.name.startswith('FIGDEN') for b in r.data.bones)
+
+
+def compare(f, src, dst, frames, tol):
+    """Limb directions of both characters must agree in body space."""
+    a, b = f.solver.Skeleton(src), f.solver.Skeleton(dst)
+    worst = 0
+    for i in frames:
+        bpy.context.scene.frame_set(i)
+        for p, q in (('upper_arm', 'forearm'), ('forearm', 'hand'), ('thigh', 'shin'), ('shin', 'foot')):
+            for s in 'LR':
+                v = [k.inv @ (r.pose.bones[k.map[f'{q}.{s}']].head - r.pose.bones[k.map[f'{p}.{s}']].head)
+                     for k, r in ((a, src), (b, dst))]
+                worst = max(worst, degrees(v[0].angle(v[1])))
+    assert worst < tol, worst
+
+
+def test_retarget_between_rigs():
+    f, ob, src = start('standard/rig.mixamo')
+    pick(f, 'FREESTYLE_GESTURE', cycles=1); ops().apply_motion()
+    _, c = human(True)
+    dst = mpfb_rig('standard/rig.default', bpy.data.objects['Human'], c)
+    S().character, S().source, S().key_step = dst, src, 1
+    ops().retarget()
+    compare(f, src, dst, range(1, 100, 7), .5)
+
+
+def test_import_bvh_and_fbx():
+    for ext in ('bvh', 'fbx'):
+        f, ob, src = start('standard/rig.cmu_mb')
+        pick(f, 'WALK', cycles=2, travel=True); ops().apply_motion()
+        end = bpy.context.scene.frame_end
+        path = os.path.join(tempfile.mkdtemp(), 'clip.' + ext)
+        bpy.ops.object.select_all(action='DESELECT')
+        src.select_set(True); bpy.context.view_layer.objects.active = src
+        if ext == 'bvh':
+            bpy.ops.export_anim.bvh(filepath=path, frame_start=1, frame_end=end)
+        else:
+            bpy.ops.export_scene.fbx(filepath=path, use_selection=True, add_leaf_bones=False)
+        dst = mpfb_rig('standard/rig.game_engine', ob, human(True)[1])
+        S().character, S().key_step = dst, 1
+        objects = set(o.name for o in bpy.data.objects)
+        ops().import_motion(filepath=path)
+        assert set(o.name for o in bpy.data.objects) == objects, 'import left objects behind'
+        assert abs(bpy.context.scene.frame_end - end) <= 1, (bpy.context.scene.frame_end, end)
+        compare(f, src, dst, range(1, end, 5), 2)
+        assert at(dst, end - 1, 'head').y < at(dst, 1, 'head').y - 1
+
+
+def test_sequence_continues_without_jumps():
+    f, ob, r = start()
+    pick(f, 'WALK', cycles=2, travel=True, key_step=2, fade=8); ops().sequence_add()
+    pick(f, 'TURN'); ops().sequence_add()
+    pick(f, 'WALK', cycles=2); ops().sequence_add()
+    pick(f, 'IDLE', cycles=1); ops().sequence_add()
+    e = bpy.context.scene.frame_end
+    p = [at(r, i, 'pelvis') for i in range(1, e + 1)]
+    step = max((a - b).length for a, b in zip(p, p[1:]))
+    assert step < .12, step
+    assert min(q.y for q in p) < -1.2 and p[-1].y > min(q.y for q in p) + 1, 'did not walk back'
+    assert len(f.sequence.tracks(r)) == 4
+    ops().sequence_remove(); assert len(f.sequence.tracks(r)) == 3
+    ops().sequence_clear(); assert not f.sequence.tracks(r)
+
+
+def test_manual_mapping_and_messages():
+    f, ob, r = start()
+    r.data.bones['hand_l'].name = 'mystery'
+    pick(f, 'IDLE')
+    try: ops().apply_motion()
+    except RuntimeError as e: assert 'hand.L' in str(e)
+    else: raise AssertionError
+    ops().edit_mapping()
+    r.figden_bones['hand.L'].bone = 'mystery'
+    assert ops().apply_motion() == {'FINISHED'}
+    ops().reset_mapping(); assert not r.figden_bones
+    f = fresh()
+    for op in ('apply_motion', 'sequence_add', 'create_rig', 'quick_animate', 'wear_outfit', 'wear', 'refit', 'do_motion', 'fit_clothing', 'import_clothing',
+               'add_character', 'set_face', 'auto_blink',
+               'take_off', 'bake_cloth', 'add_ik', 'retarget', 'key_pose'):
+        try: getattr(ops(), op)()
+        except RuntimeError as e: assert 'Traceback' not in str(e), e
+        else: raise AssertionError(op)
+
+
+def test_pose_tools_and_reload():
+    f, ob, r = start()
+    ops().pose_mode(); assert r.mode == 'POSE'
+    ops().key_pose(); assert r.animation_data.action
+    pick(f, 'WAVE_HELLO'); ops().apply_motion()     # must also work from Pose Mode
+    ops().reset_pose()
+    f.unregister(); f.register()
+    assert not f.motions.LIBRARY['WALK'].beats
+
+
+def test_words_become_actions():
+    f = fresh(); q = f.quick
+    assert [x[0] for x in q.parse('Walk 3, turn around then WAVE and sing')] == \
+        ['WALK', 'TURN', 'WAVE_HELLO', 'SINGING']
+    assert q.parse('walk 5')[0][1] == 5
+    assert q.parse('dance 8 seconds', 120)[0] == ('GROOVE', 4, 1.0)
+    assert q.parse('stage walk')[0][0] == 'STAGE_WALK' and q.parse('shake hands')[0][0] == 'HANDSHAKE'
+    assert q.parse('run fast')[0][2] > 1 > q.parse('bow slowly')[0][2]
+    for bad in ('', 'walk, fly'):
+        try: q.parse(bad)
+        except ValueError as e: assert bad == '' or 'fly' in str(e)
+        else: raise AssertionError(bad)
+    for name, text in q.SCRIPTS.items(): q.parse(text)
+
+
+def test_one_click_from_bare_mesh():
+    f = fresh(); ob, c = human(True)
+    for scene in ('RAP_SHOW', 'SNEAKY'):
+        S().scene = scene
+        assert ops().quick_animate() == {'FINISHED'}
+    r = S().character
+    assert r.type == 'ARMATURE' and len(f.sequence.tracks(r)) == 3
+    assert len([a for a in bpy.data.actions if a.name.startswith('FIGDEN')]) == 3
+    e = bpy.context.scene.frame_end
+    assert (at(r, 1, 'head') - at(r, e, 'head')).length > 1
+    S().scene, S().script = 'CUSTOM', 'jump, bow'
+    ops().quick_animate(); assert len(f.sequence.tracks(r)) == 2
+
+
+def shape_of(o):
+    import numpy as np
+    e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = e.to_mesh()
+    a = np.array([e.matrix_world @ v.co for v in m.vertices]); e.to_mesh_clear()
+    return a
+
+
+def bare_rig(kind, sex=None):
+    f = fresh(); ob, c = human(True, sex)
+    if kind == 'auto': ops().create_rig()
+    else: S().character = mpfb_rig('standard/rig.' + kind, ob, c, 'weights.' + kind)
+    return f, ob, S().character
+
+
+def check_worn(f, r, start, head):
+    import numpy as np
+    for o in f.wardrobe.garments(r):
+        s = shape_of(o)
+        assert np.isfinite(s).all() and np.ptp(s, axis=0).max() < start[o.name] * 1.4, o.name
+        assert np.abs(s.mean(0) - np.array(head)).max() < 1.8, o.name
+
+
+def test_catalogue():
+    from figden_motion_studio import styles
+    assert len(styles.STYLES) >= 40
+    folder = os.path.join(os.path.dirname(styles.__file__), 'thumbnails')
+    for w in 'MW':
+        assert len([s for s in styles.STYLES.values() if w in s.who]) >= 40
+        for p in styles.PARTS: assert styles.listing(p[0], w), (w, p)
+    for k, (_, who, items) in styles.OUTFITS.items():
+        slots = [x for i in items for x in styles.STYLES[i].slots]
+        assert len(slots) == len(set(slots)), k
+    for k in styles.STYLES: assert os.path.getsize(f'{folder}/{k}.png') > 1500, k
+
+
+def test_every_style_on_men_and_women():
+    """Each one is well formed, sits on its own body part, and survives a fast dance."""
+    import numpy as np
+    from figden_motion_studio import styles
+    for sex, who, kind in (('male', 'M', 'game_engine'), ('female', 'W', 'default')):
+        f, ob, r = bare_rig(kind, sex); W = f.wardrobe
+        pick(f, 'AFRO_DANCE', cycles=1, travel=False, bpm=120); ops().apply_motion()
+        m = f.rigmap.get_map(r); b = lambda n: r.data.bones[m[n]].head_local.z
+        for s in [s for s in styles.STYLES.values() if who in s.who]:
+            assert ops().wear(style=s.key) == {'FINISHED'}
+            o = next(o for o in W.garments(r) if o[W.TAG] == s.key)
+            v = np.array([x.co for x in o.data.vertices])
+            e = np.array([x.vertices[:] for x in o.data.edges])
+            assert np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1).min() > .0008, s.key
+            assert not f.rigging.unweighted(o, {q.name for q in r.data.bones}), s.key
+            lo, hi = v[:, 2].min(), v[:, 2].max()
+            where = {'UPPER': lo > b('thigh.L') - .18, 'LOWER': hi < b('upper_arm.L') - .1,
+                     'FULL': hi > b('upper_arm.L') - .16 and lo < b('thigh.L'),
+                     'FEET': hi < b('shin.L') and lo < .03, 'HEAD': lo > b('head') - .03}[s.part]
+            if s.kind != 'DRESS' or s.part == 'FULL': assert where, (s.key, s.part, lo, hi)
+            start = {o.name: np.ptp(shape_of(o), axis=0).max()}
+            for i in range(1, 16): bpy.context.scene.frame_set(i)
+            check_worn(f, r, start, at(r, 15, m['head']))
+            assert ops().wear(style=s.key) == {'FINISHED'} and not W.garments(r), s.key
+
+
+def test_outfits_layer_cleanly():
+    """Full outfits while running: nothing explodes and inner layers stay under outer ones."""
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+    from figden_motion_studio import styles
+    for sex, who in (('male', 'M'), ('female', 'W')):
+        f, ob, r = bare_rig('default', sex); W = f.wardrobe
+        S().who = who
+        pick(f, 'RUN', cycles=2, travel=False); ops().apply_motion()
+        for k in [k for k, o in styles.OUTFITS.items() if who in o[1]]:
+            S().outfit = k; ops().wear_outfit()
+            worn = W.garments(r)
+            assert len(worn) == len(styles.OUTFITS[k][2]), k
+            for a in worn:      # rest shape: a jacket must be outside the shirt it covers
+                for b in worn:
+                    sa, sb = W.style_of(a), W.style_of(b)
+                    if sb.order <= sa.order or 'HAT' in (sa.kind, sb.kind) or sa.kind == 'SHOES': continue
+                    t = BVHTree.FromPolygons([v.co for v in b.data.vertices], [p.vertices[:] for p in b.data.polygons])
+                    count = {}
+                    for p in b.data.polygons:
+                        for q in p.edge_keys: count[q] = count.get(q, 0) + 1
+                    rim = [b.data.vertices[i].co for q, c in count.items() if c == 1 for i in q]
+                    kd = KDTree(len(rim)); [kd.insert(q, i) for i, q in enumerate(rim)]; kd.balance()
+                    bad = n = 0; hem = min(v.co.z for v in b.data.vertices) + .03
+                    for v in a.data.vertices:
+                        h, nn, _, d = t.find_nearest(v.co, .04)
+                        if v.co.z > hem and h is not None and kd.find(h)[2] > .03: n += 1; bad += (v.co - h).dot(nn) > .004
+                    assert n < 30 or bad < n * .12, (k, sa.key, 'through', sb.key, bad, n)
+            start = {o.name: np.ptp(shape_of(o), axis=0).max() for o in worn}
+            for i in range(1, 25): bpy.context.scene.frame_set(i)
+            check_worn(f, r, start, at(r, 24, 'head'))
+
+
+def test_click_motions():
+    f, ob, r = bare_rig('game_engine')
+    assert len(f.motions.LIBRARY) >= 55
+    for key, m in f.motions.LIBRARY.items():
+        assert ops().do_motion(motion=key) == {'FINISHED'}
+    assert r.animation_data.action and not f.sequence.tracks(r)
+    S().click = 'ADD'
+    for key in ('WALK', 'AFRO_DANCE', 'BOW'): ops().do_motion(motion=key)
+    assert [t.strips[0].name for t in f.sequence.tracks(r)] == ['Walk', 'Afro Dance', 'Bow']
+    bow = f.sequence.last_strip(r); assert bow.frame_end - bow.frame_start < 100, 'bowed more than once'
+    f = fresh(); ob, c = human(True)        # one click on a bare mesh rigs and animates it
+    ops().do_motion(motion='WALK')
+    assert S().character.type == 'ARMATURE' and S().character.animation_data.action
+
+
+def test_cloth_really_moves():
+    import numpy as np
+    f, ob, r = bare_rig('game_engine')
+    pick(f, 'GROOVE', cycles=1); ops().apply_motion()
+    ops().wear(style='SKIRT')
+    o = f.wardrobe.garments(r)[0]; m = f.wardrobe.cloth_modifier(o)
+    for i in range(1, 31): bpy.context.scene.frame_set(i)
+    a = shape_of(o); m.show_viewport = False; bpy.context.view_layer.update(); b = shape_of(o)
+    d = np.linalg.norm(a - b, axis=1)
+    assert d.max() > .03 and np.percentile(d, 5) < .01, (d.max(), np.percentile(d, 5))
+    assert m.point_cache.frame_end == bpy.context.scene.frame_end
+
+
+def test_layers_replace_and_undress():
+    f, ob, r = bare_rig('default'); W = f.wardrobe
+    before = len(ob.data.vertices), len(ob.modifiers), len(ob.vertex_groups)
+    objects = len(bpy.data.objects)
+    kinds = lambda: sorted(o[W.TAG] for o in W.garments(r))
+    for g in ('BLAZER', 'TSHIRT', 'JEANS', 'SHOES', 'BEANIE'): ops().wear(style=g)
+    assert kinds() == ['BEANIE', 'BLAZER', 'JEANS', 'SHOES', 'TSHIRT']
+    jeans = next(o for o in W.garments(r) if o[W.TAG] == 'JEANS')
+    assert any(m.type == 'MASK' for m in jeans.modifiers), 'jeans not hidden under shirt'
+    S().looseness, S().own_color, S().color = 1.0, True, (0, 1, 0)
+    ops().refit(); assert len(kinds()) == 5
+    assert tuple(W.garments(r)[0]['figden_color']) == (0, 1, 0)
+    ops().wear(style='GOWN')
+    assert kinds() == ['BEANIE', 'BLAZER', 'GOWN', 'SHOES']
+    assert f.rigging.detect_character(bpy.context, r)[0] == ob
+    ops().take_off(garment='')
+    assert not W.garments(r) and not W.proxy_of(r) and len(bpy.data.objects) == objects
+    assert (len(ob.data.vertices), len(ob.modifiers), len(ob.vertex_groups)) == before
+
+
+def tube(name, holes=2):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=3, depth=8, location=(9, 4, 2),
+                                        end_fill_type='NOTHING')
+    own = bpy.context.object; own.name = name
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.subdivide(number_cuts=9); bpy.ops.object.mode_set(mode='OBJECT')
+    return own
+
+
+def test_fit_users_own_clothing():
+    import numpy as np
+    f, ob, r = bare_rig('game_engine'); W = f.wardrobe
+    pick(f, 'GROOVE', cycles=1); ops().apply_motion()
+    own = tube('Thing'); ops().fit_clothing()       # two openings: recognised as a skirt
+    assert own[W.TAG] == 'CUSTOM' and W.cloth_modifier(own)
+    s = shape_of(own)
+    assert np.abs(s[:, :2]).max() < .6 and .3 < s[:, 2].min() and s[:, 2].max() < 1.2, (s.min(0), s.max(0))
+    top = s[s[:, 2] > s[:, 2].max() - .03]
+    assert np.ptp(top[:, 0]) < .46, np.ptp(top[:, 0])      # waistband drawn in
+    start = {own.name: np.ptp(s, axis=0).max()}
+    for i in range(1, 31): bpy.context.scene.frame_set(i)
+    check_worn(f, r, start, at(r, 30, 'head'))
+    ops().take_off(garment='Thing')
+    assert 'Thing' in bpy.data.objects and not own.modifiers
+    try: ops().fit_clothing()       # nothing but the rig selected
+    except RuntimeError as e: assert 'select the clothing' in str(e)
+    else: raise AssertionError
+    for name, kind in (('Red Jacket.002', 'TOP'), ('jeans', 'BOTTOM'), ('wedding dress', 'DRESS')):
+        o = tube(name); assert W.guess_type(o) == kind
+        ops().fit_clothing(); z = shape_of(o)[:, 2].mean()
+        assert (z > .95) if kind == 'TOP' else z < 1.0, (name, z)
+        ops().take_off(garment=name)
+
+
+def test_import_clothing_files():
+    for ext in ('obj', 'glb', 'fbx', 'blend'):
+        f, ob, r = bare_rig('game_engine'); W = f.wardrobe
+        o = tube('Imported Skirt'); path = os.path.join(tempfile.mkdtemp(), 'skirt.' + ext)
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
+        if ext == 'obj': bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True)
+        elif ext == 'glb': bpy.ops.export_scene.gltf(filepath=path, use_selection=True)
+        elif ext == 'fbx': bpy.ops.export_scene.fbx(filepath=path, use_selection=True)
+        else: bpy.data.libraries.write(path, {o})
+        bpy.data.objects.remove(o)
+        bpy.context.view_layer.objects.active = None
+        assert ops().import_clothing(filepath=path) == {'FINISHED'}, ext
+        worn = W.garments(r); assert len(worn) == 1, ext
+        s = shape_of(worn[0]); assert .2 < s[:, 2].min() and s[:, 2].max() < 1.25, (ext, s.min(0), s.max(0))
+
+
+def test_bake_and_new_motion_unbakes():
+    f, ob, r = bare_rig('game_engine'); W = f.wardrobe
+    pick(f, 'WAVE_HELLO', cycles=1); ops().apply_motion()
+    bpy.context.scene.frame_end = 20
+    ops().wear(style='SKIRT'); ops().bake_cloth()
+    assert W.cloth_modifier(W.garments(r)[0]).point_cache.is_baked
+    pick(f, 'WALK'); ops().apply_motion()
+    m = W.cloth_modifier(W.garments(r)[0])
+    assert not m.point_cache.is_baked and m.point_cache.frame_end == bpy.context.scene.frame_end
+
+
+def test_characters():
+    """Every character arrives rigged, dressed and modest, and can dance, emote and wear hats."""
+    import numpy as np
+    f = fresh(); C, W = f.cast, f.wardrobe
+    people = C.meta()['cast']; assert len(people) >= 10
+    for key, info in people.items():
+        assert ops().add_character(person=key) == {'FINISHED'}, key
+        r = S().character; body = f.rigging.detect_character(bpy.context, r)[0]
+        assert body.name.startswith(info['label'] + ' Body') and len(body.data.vertices) == 13380
+        assert not f.rigmap.missing_slots(f.rigmap.get_map(r))
+        assert sorted(o[W.TAG] for o in W.garments(r)) == sorted(info['outfit']), key
+        assert sum(p.material_index == 1 for p in body.data.polygons) > 1200, 'underwear missing'
+        for o in r.children:
+            assert not f.rigging.unweighted(o, {b.name for b in r.data.bones}), o.name
+        ops().do_motion(motion='AFRO_DANCE')
+        start = {o.name: 2.2 for o in W.garments(r)}
+        for i in range(1, 13): bpy.context.scene.frame_set(i)
+        check_worn(f, r, start, at(r, 12, 'head'))
+        for face, _, want in C.FACES:
+            ops().set_face(face=face)
+            for o in C.face_meshes(r):
+                for n, v in want.items(): assert abs(o.data.shape_keys.key_blocks[n].value - v) < 1e-4
+        ops().auto_blink(talk=True)
+        assert C.face_meshes(r)[0].data.shape_keys.animation_data.action
+    xs = sorted(o.location.x for o in bpy.data.objects if o.get('figden_character'))
+    assert min(b - a for a, b in zip(xs, xs[1:])) > .9      # side by side, not on top of each other
+    assert os.path.isfile(os.path.join(os.path.dirname(C.__file__), 'thumbnails', 'CAST_ZURI.png'))
+    f = fresh(); ops().add_character(person='ZURI'); r = S().character
+    assert r.location.length < 1e-6     # the first one stands in the middle
+    body = f.rigging.detect_character(bpy.context, r)[0]; b0 = shape_of(body)
+    ops().set_face(face='SLEEPY'); bpy.context.view_layer.update()
+    assert .008 < np.abs(shape_of(body) - b0).max() < .06       # the lids really travel
+    f = fresh(); S().dressed = False; ops().add_character(person='TOBI')
+    r = S().character; assert not f.wardrobe.garments(r)
+    hair = next(o for o in r.children if o.get('figden_part') == 'hair')
+    ops().wear(style='CAP'); assert any(m.type == 'MASK' for m in hair.modifiers)
+    ops().take_off(garment=''); assert not any(m.type == 'MASK' for m in hair.modifiers)
+
+
+def test_character_packs():
+    """A messy ZIP: nested, textures with foreign paths, two unrigged people in one file,
+    and a rig stored sideways with a one-pose animation."""
+    import math, shutil, zipfile
+    from mathutils import Matrix
+    import numpy as np
+    d = tempfile.mkdtemp(); inner = os.path.join(d, 'inner'); os.makedirs(inner)
+    def paint(o, name):
+        im = bpy.data.images.new(name, 8, 8); im.filepath_raw = os.path.join(d, name + '.png')
+        im.file_format = 'PNG'; im.save()
+        m = bpy.data.materials.new(name); m.use_nodes = True
+        n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = im
+        m.node_tree.links.new(n.outputs[0], m.node_tree.nodes['Principled BSDF'].inputs[0])
+        o.data.materials.append(m)
+    def flat(o):        # only the visible body, like a downloaded model
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        o.modifiers.clear(); o.vertex_groups.clear(); o.data = me
+    f = fresh()
+    for i in (1, 2):
+        o, _ = human(True); flat(o); o.name = f'Guy {i:02}'; paint(o, f'Guy {i:02}')
+    bpy.ops.export_scene.fbx(filepath=os.path.join(inner, 'Guys.fbx'))
+    f, ob, r = bare_rig('game_engine')
+    ob.name = 'Turner'; paint(ob, 'Turner'); ob.modifiers.remove(ob.modifiers['Hide helpers'])
+    turn = Matrix.Rotation(math.pi / 2, 4, 'Z')
+    ob.data.transform(turn); r.data.transform(turn); r.data.update_tag(); r.update_tag()
+    bpy.context.view_layer.update()
+    top = next(b for b in r.pose.bones if not b.parent)
+    top.matrix = turn.inverted() @ top.matrix
+    top.rotation_mode = 'QUATERNION'
+    bpy.context.view_layer.update()
+    q = np.ptp(shape_of(ob), axis=0); assert q[0] > q[1] * 2, q       # looks right, but only thanks to the pose
+    for fr in (1, 2): top.keyframe_insert('rotation_quaternion', frame=fr); top.keyframe_insert('location', frame=fr)
+    bpy.ops.export_scene.fbx(filepath=os.path.join(inner, 'Turner.fbx'), add_leaf_bones=False)
+    with zipfile.ZipFile(os.path.join(d, 'models.zip'), 'w') as z:
+        for n in os.listdir(inner): z.write(os.path.join(inner, n), 'stuff/' + n)
+    pack = os.path.join(d, 'My Pack.zip')
+    with zipfile.ZipFile(pack, 'w') as z:
+        z.write(os.path.join(d, 'models.zip'), 'source/models.zip'); z.writestr('readme.txt', 'hi')
+        for n in ('Guy 01', 'Guy 02', 'Turner'): z.write(os.path.join(d, n + '.png'), f'textures/{n}.png')
+    for n in ('Guy 01', 'Guy 02', 'Turner'): os.remove(os.path.join(d, n + '.png'))
+    shutil.rmtree(inner)
+    f = fresh(); L = f.library; sc = bpy.context.scene; sc.render.fps = 25; sc.frame_end = 99
+    count = lambda: [len(getattr(bpy.data, k)) for k in (*L.KINDS, 'objects', 'scenes', 'worlds')]
+    before = count()
+    assert ops().add_pack(filepath=pack) == {'FINISHED'}
+    assert count() == before, 'left something behind'
+    assert (sc.render.fps, sc.frame_end) == (25, 99)
+    assert L.packs() == {'My Pack': ['Guy 01', 'Guy 02', 'Turner']} == f.LIBRARY, L.packs()
+    os.remove(pack)         # the library stands on its own
+    for name in ('Guy 01', 'Guy 02', 'Turner'):
+        assert os.path.isfile(L.picture_path('My Pack', name)), name
+        assert ops().add_my_character(pack='My Pack', person=name) == {'FINISHED'}
+        r = S().character; bpy.context.view_layer.update()
+        assert not f.rigmap.missing_slots(f.rigmap.get_map(r))
+        axes = f.rigmap.body_axes(r, f.rigmap.get_map(r))
+        assert abs((r.matrix_world.to_3x3() @ axes.col[0]).normalized().x) > .95, (name, axes)
+        body = f.rigging.detect_character(bpy.context, r)[0]
+        im = [n.image for m in body.data.materials for n in m.node_tree.nodes if n.type == 'TEX_IMAGE']
+        assert len(im) == 1 and im[0].packed_file and name in im[0].name, (name, im)
+        a = shape_of(body); span = np.ptp(a, axis=0); assert span[0] > span[1] * 2, (name, span)
+        ops().do_motion(motion='AFRO_DANCE'); sc.frame_set(12)
+        b = shape_of(body); assert np.abs(b - a).max() > .2 and abs(b[:, 2].min()) < .12, name
+    xs = sorted(o.matrix_world.translation.x for o in bpy.data.objects if o.get('figden_library'))
+    assert min(q - p for p, q in zip(xs, xs[1:])) > 1
+    bad = os.path.join(d, 'Bad.zip')
+    with zipfile.ZipFile(bad, 'w') as z: z.writestr('../../escape.fbx', 'x')
+    for path, text in ((bad, 'outside'), (os.path.join(d, 'none.zip'), 'Choose')):
+        try: ops().add_pack(filepath=path); assert False
+        except RuntimeError as e: assert text in str(e), e
+    assert not os.path.exists(os.path.join(os.path.dirname(d), 'escape.fbx'))
+    assert list(L.packs()) == ['My Pack'] and os.listdir(L.folder()) == ['My Pack']
+    S().pack = 'My Pack'; assert ops().remove_pack() == {'FINISHED'}
+    assert not L.packs() and not os.listdir(L.folder())
+
+
+class FakeLayout:
+    """Stands in for Blender's UI in background mode: checks every icon, property, operator."""
+    icons = {i.identifier for i in bpy.types.UILayout.bl_rna.functions['prop']
+             .parameters['icon'].enum_items}
+    seen = set()
+
+    def __getattr__(self, name):
+        def call(*args, **kw):
+            assert kw.get('icon', 'NONE') in self.icons, kw
+            if name == 'template_icon': assert kw['icon_value'] > 0
+            if name == 'operator' and args[0].startswith('figden.'):
+                FakeLayout.seen.add(args[0])
+                op = getattr(ops(), args[0].split('.')[1]).get_rna_type()
+                return type('Props', (), {k: None for k in op.properties.keys()})()
+            if name in ('prop', 'prop_search'):
+                assert args[1] in args[0].bl_rna.properties, args
+            return FakeLayout()
+        return call
+
+
+def test_update_over_a_running_version():
+    """Installing over an older version in the same session must not mix old and new parts."""
+    import importlib, types
+    f = fresh(); f.unregister()
+    for name in ('motions', 'rigging'):     # an old version that lacks most of today's parts
+        old = types.ModuleType(f'{f.__name__}.{name}'); sys.modules[old.__name__] = old; setattr(f, name, old)
+    for name in ('rigmap', 'library', 'moves'):
+        delattr(f, name); del sys.modules[f'{f.__name__}.{name}']
+    importlib.reload(f); f.register()
+    assert ops().add_character(person='ZURI') == {'FINISHED'}
+    assert ops().do_motion(motion='AFRO_DANCE') == {'FINISHED'}
+
+
+def test_panels_draw_in_every_state():
+    def draw():
+        for cls in f.CLASSES:
+            if issubclass(cls, bpy.types.Panel):
+                if not hasattr(cls, 'poll') or cls.poll(bpy.context):
+                    cls.draw(type('P', (), {'layout': FakeLayout()})(), bpy.context)
+    f = fresh(); draw()
+    human(True); draw()
+    f, ob, r = start(); draw()
+    ops().edit_mapping(); draw()
+    ops().add_ik(); draw()
+    for key in f.motions.LIBRARY:
+        pick(f, key); draw()
+    ops().add_character(person='ZURI'); draw(); S().character = r
+    d = tempfile.mkdtemp(); human(True)[0].name = 'Me'
+    bpy.ops.wm.obj_export(filepath=d + '/me.obj', export_selected_objects=True, apply_modifiers=True)
+    ops().add_pack(filepath=d + '/me.obj'); draw(); assert S().pack == 'me'; S().character = r
+    ops().sequence_add(); draw()
+    ops().apply_motion(); draw()
+    f, ob, r = bare_rig('game_engine'); S().outfit = 'CASUAL'; ops().wear_outfit(); draw()
+    for who in 'MW':
+        for part in ('UPPER', 'LOWER', 'FULL', 'FEET', 'HEAD'): S().who, S().part = who, part; draw()
+    S().scene = 'CUSTOM'; draw()
+    every = {c.bl_idname for c in f.CLASSES if issubclass(c, bpy.types.Operator)}
+    assert every == FakeLayout.seen, every - FakeLayout.seen
+    import time
+    t = time.perf_counter(); draw(); assert time.perf_counter() - t < .05
+
+
+if __name__ == '__main__':
+    bad = 0
+    for name, fn in list(globals().items()):
+        if name.startswith('test_') and (len(sys.argv) < 2 or sys.argv[1] in name):
+            try:
+                fn(); print('PASS', name, flush=True)
+            except Exception:
+                bad += 1; print('FAIL', name); traceback.print_exc()
+    print(bpy.app.version_string, 'failures:', bad)
+    sys.stdout.flush()
+    os._exit(bool(bad))     # the bpy module can hang or crash while shutting down

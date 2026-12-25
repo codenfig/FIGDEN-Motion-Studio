@@ -1,0 +1,247 @@
+"""Ready-made rigged cartoon characters. Shapes are made by tools/make_characters.py.
+
+Built on the MakeHuman base mesh, released by its authors as CC0 (public domain).
+"""
+import json
+import os
+import bpy
+import numpy as np
+from mathutils import Vector
+
+PATH = os.path.join(os.path.dirname(__file__), 'characters.npz')
+PART = 'figden_part'        # hair, eyes and so on: belongs to a character, is not clothing
+_META = {}
+UNDERWEAR = (.10, .11, .13)
+
+
+def meta():
+    if not _META and os.path.isfile(PATH):
+        with np.load(PATH, allow_pickle=False) as z:
+            _META.update(json.loads(z['meta'].tobytes().decode()))
+    return _META
+
+
+def new_mesh(name, verts, flat, sizes):
+    mesh = bpy.data.meshes.new(name)
+    ends = np.cumsum(sizes.astype(int))
+    faces = [flat[e - n:e].tolist() for e, n in zip(ends, sizes.astype(int))]
+    mesh.from_pydata([tuple(v) for v in verts.tolist()], [], faces)
+    mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
+    return mesh
+
+
+def material(name, color, rough=.5, attribute=None):
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*color, 1)
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf:
+        bsdf.inputs['Base Color'].default_value = (*color, 1)
+        bsdf.inputs['Roughness'].default_value = rough
+        if attribute:
+            node = mat.node_tree.nodes.new('ShaderNodeAttribute')
+            node.attribute_name = attribute
+            mat.node_tree.links.new(node.outputs['Color'], bsdf.inputs['Base Color'])
+            if 'Subsurface Weight' in bsdf.inputs:
+                bsdf.inputs['Subsurface Weight'].default_value = .12
+                bsdf.inputs['Subsurface Radius'].default_value = (.02, .008, .004)
+                bsdf.inputs['Subsurface Scale'].default_value = .5
+    return mat
+
+
+def free_spot(context, half=.55):
+    """Next empty place to the right of the characters that are already there.
+
+    `half` is half the width of the newcomer; imported people often stand with arms spread.
+    """
+    rigs = [o for o in context.scene.objects
+            if o.get('figden_character') or o.get('figden_library')]
+    return max(o.matrix_world.translation.x + max(o.get('figden_half', 0), .55)
+               for o in rigs) + half if rigs else 0.0
+
+
+def create(context, key):
+    """Add one character. Returns (body mesh, rig)."""
+    info = meta()['cast'][key]
+    label = info['label']
+    place = free_spot(context)      # before the newcomer itself is in the scene
+    collection = bpy.data.collections.new(label)
+    context.scene.collection.children.link(collection)
+    with np.load(PATH, allow_pickle=False) as z:
+        # Skeleton
+        arm = bpy.data.armatures.new(label + ' Rig')
+        rig = bpy.data.objects.new(label, arm)
+        collection.objects.link(rig)
+        bpy.ops.object.select_all(action='DESELECT')
+        context.view_layer.objects.active = rig
+        rig.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT')
+        names, parents = meta()['bones'], meta()['parents']
+        for name, roll, row in zip(names, meta()['rolls'], z[key + '/bones']):
+            b = arm.edit_bones.new(name)
+            b.head, b.tail, b.roll = Vector(row[:3].tolist()), Vector(row[3:].tolist()), roll
+        for name, parent in zip(names, parents):
+            if parent:
+                arm.edit_bones[name].parent = arm.edit_bones[parent]
+        arm.edit_bones['Root'].use_deform = False
+        bpy.ops.object.mode_set(mode='OBJECT')
+        arm.display_type = 'STICK'
+        rig['figden_character'] = key
+        rig['figden_head'] = info['head']
+
+        # Body
+        verts = z[key + '/v'].astype(np.float32) / info['scale']
+        mesh = new_mesh(label + ' Body', verts, z['faces'], z['sizes'])
+        body = bpy.data.objects.new(label + ' Body', mesh)
+        collection.objects.link(body)
+        groups = [body.vertex_groups.new(name=n) for n in names]
+        for i, b, w in zip(z['wi'].tolist(), z['wb'].tolist(), z['ww'].tolist()):
+            groups[b].add([i], w / 255, 'REPLACE')
+        skin, tint = np.array(info['skin']), z[key + '/tint'].astype(float) / 255
+        lips = np.clip(skin * [1.05, .50, .50] + [.07, .0, .01], 0, 1)
+        blush = np.clip(skin * [1.15, .72, .70] + [.05, 0, 0], 0, 1)
+        color = skin + (blush - skin) * tint[:, 1:2] * .75
+        color = color + (lips - color) * tint[:, 0:1]
+        color = color + (np.array([.09, .012, .015]) - color) * tint[:, 2:3]     # inside the mouth
+        attr = mesh.color_attributes.new('Skin', 'FLOAT_COLOR', 'POINT')
+        attr.data.foreach_set('color', np.column_stack([color, np.ones(len(color))]).astype(np.float32).ravel())
+        mesh.materials.append(material(label + ' Skin', skin, .48, 'Skin'))
+        mesh.materials.append(material(label + ' Underwear', UNDERWEAR, .8))
+        paint_underwear(z, names, mesh)
+        add_shapes(body, info['shapes'], len(verts), lambda n: (
+            z[f'{key}/s/{n}/i'].astype(int), z[f'{key}/s/{n}/d'].astype(np.float32) / 200000))
+        attach(body, rig)
+
+        # Eyes, hair, brows, glasses, teeth: all follow the head
+        for part in info['parts']:
+            t = f"{key}/{part['name']}"
+            if not len(z[t + '/v']):
+                continue
+            pv = z[t + '/v'].astype(np.float32) / part['scale']
+            pm = new_mesh(f"{label} {part['name']}", pv, z[t + '/f'], z[t + '/n'])
+            rough = {'eyes': .08, 'hair': .42}.get(part['kind'], .5)
+            for i, c in enumerate(part['colors']):
+                pm.materials.append(material(f"{label} {part['name']} {i + 1}", c, rough))
+            pm.polygons.foreach_set('material_index', z[t + '/m'].astype(np.int32))
+            obj = bpy.data.objects.new(pm.name, pm)
+            collection.objects.link(obj)
+            obj[PART] = part['kind']
+            weight_part(obj, pv, verts, z, names, part['kind'])
+            if f'{t}/s/{info["shapes"][0]}' in z.files:
+                add_shapes(obj, info['shapes'], len(pv), lambda n, t=t: (
+                    np.arange(len(pv)), z[f'{t}/s/{n}'].astype(np.float32) / 200000))
+            attach(obj, rig)
+    for o in face_meshes(rig):          # a friendly resting face
+        o.data.shape_keys.key_blocks['Smile'].value = .55
+    rig.location.x = place
+    context.view_layer.update()
+    return body, rig
+
+
+def attach(obj, rig):
+    obj.parent = rig
+    obj.modifiers.new('Armature', 'ARMATURE').object = rig
+
+
+def weight_part(obj, points, body, z, names, kind):
+    """Rigid on the head, except long scarves and hair, which lean on the neck and chest."""
+    head = obj.vertex_groups.new(name='head')
+    if kind != 'hair':
+        head.add(range(len(points)), 1, 'REPLACE')
+        return
+    is_head = np.zeros(len(body))
+    np.add.at(is_head, z['wi'].astype(int), (z['wb'] == names.index('head')) * z['ww'] / 255.0)
+    chin = body[is_head > .6][:, 2].min()
+    size = body[:, 2].max() - chin
+    w = np.clip((points[:, 2] - (chin - size * .22)) / (size * .22), 0, 1)
+    chest = obj.vertex_groups.new(name='spine_03')
+    for i, x in enumerate(w.tolist()):
+        if x > 0:
+            head.add([i], x, 'REPLACE')
+        if x < 1:
+            chest.add([i], 1 - x, 'REPLACE')
+
+
+def paint_underwear(z, names, mesh):
+    """Every character has a permanent vest and shorts, so none is ever undressed."""
+    n = len(mesh.vertices)
+    weight = np.zeros((n, len(names)), np.float32)
+    weight[z['wi'].astype(int), z['wb'].astype(int)] = z['ww'] / 255.0
+    best = np.array(names)[weight.argmax(1)]
+    co = np.empty(n * 3, np.float32)
+    mesh.vertices.foreach_get('co', co)
+    height = co.reshape(-1, 3)[:, 2]
+    thigh = height[np.char.startswith(best, 'thigh')]
+    cut = thigh.min() + np.ptp(thigh) * .45
+    arm = height[np.char.startswith(best, 'upperarm')].max()
+    neckline = arm - np.ptp(height) * .075      # hidden under any neckline
+    on = ((np.char.startswith(best, 'spine') & (height < neckline))
+          | np.char.startswith(best, 'pelvis')
+          | (np.char.startswith(best, 'thigh') & (height > cut)))
+    slots = [int(all(on[i] for i in p.vertices)) for p in mesh.polygons]
+    mesh.polygons.foreach_set('material_index', slots)
+
+
+def add_shapes(obj, names, count, read):
+    base = np.empty(count * 3, np.float32)
+    obj.data.vertices.foreach_get('co', base)
+    obj.shape_key_add(name='Basis')
+    for n in names:
+        idx, d = read(n)
+        co = base.reshape(-1, 3).copy()
+        co[idx] += d
+        key = obj.shape_key_add(name=n, from_mix=False)
+        key.data.foreach_set('co', co.ravel())
+        key.value = 0
+
+
+# -- Faces ---------------------------------------------------------------------------------
+FACES = (('NEUTRAL', 'Relaxed', {'Smile': .55}), ('HAPPY', 'Happy', {'Smile': 1}),
+         ('LAUGH', 'Laughing', {'Smile': 1, 'Mouth Open': .7}), ('SAD', 'Sad', {'Sad': 1}),
+         ('SURPRISED', 'Surprised', {'Surprise': 1}), ('SLEEPY', 'Eyes Closed', {'Blink': 1}))
+
+
+def face_meshes(rig):
+    return [o for o in rig.children if o.type == 'MESH' and o.data.shape_keys
+            and 'Blink' in o.data.shape_keys.key_blocks]
+
+
+def set_face(rig, key, frame=None):
+    meshes = face_meshes(rig)
+    if not meshes:
+        raise ValueError('Faces work on the FIGDEN characters from the Characters panel')
+    want = {k: v for k, _, v in FACES}[key]
+    for o in meshes:
+        for k in o.data.shape_keys.key_blocks[1:]:
+            k.value = want.get(k.name, 0)
+            if frame is not None:
+                k.keyframe_insert('value', frame=frame)
+
+
+def blink_and_talk(rig, start, end, fps, talk):
+    """Key natural blinking, and optionally a talking mouth, over a frame range."""
+    meshes = face_meshes(rig)
+    if not meshes:
+        raise ValueError('Faces work on the FIGDEN characters from the Characters panel')
+    rng = np.random.default_rng(3)
+    blinks, f = [], start + fps
+    while f < end - 6:
+        blinks.append(round(f))
+        f += fps * rng.uniform(1.8, 4.2)
+    moves, f = [(start, 0.0)], start + 2
+    while f < end - 4:
+        moves.append((round(f), float(rng.uniform(.05, .75)) if len(moves) % 7 else 0.0))
+        f += max(2, fps * rng.uniform(.07, .15))
+    moves.append((end, 0.0))
+    for o in meshes:
+        keys = o.data.shape_keys.key_blocks
+        for b in blinks:
+            for df, v in ((-2, 0), (0, 1), (1, 1), (4, 0)):
+                keys['Blink'].value = v
+                keys['Blink'].keyframe_insert('value', frame=b + df)
+        if talk:
+            for f, v in moves:
+                keys['Mouth Open'].value = v
+                keys['Mouth Open'].keyframe_insert('value', frame=f)
+    return len(blinks)
