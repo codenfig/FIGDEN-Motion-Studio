@@ -823,6 +823,60 @@ def test_create_a_person():
     except RuntimeError as e: assert 'FIGDEN characters' in str(e)
 
 
+def test_faces_without_end():
+    """Numbers are people: always the same one, never two alike; pieces fit whoever wears them."""
+    import numpy as np
+    f = fresh(); H = f.shaping; W = f.wardrobe; C = f.cast; people = C.meta()['cast']
+    co = lambda o: np.array([v.co for v in o.data.vertices])
+    seen = {str(sorted((k, str(v)) for k, v in H.invent(key, n).items() if k != 'number')) for key in people for n in range(300)}
+    assert len(seen) == 300 * len(people)
+    assert H.invent('NIA', 77) == H.invent('NIA', 77) != H.invent('NIA', 78)
+    for key in people:              # nothing silly
+        for n in range(200):
+            v = H.invent(key, n, 'ANY')
+            if people[key]['age'] == 'child' or people[key]['sex'] == 'female': assert v['beard'] == 'NONE'
+            for c, items in H.CHOICES.items(): assert v[c] in [i[0] for i in items], (c, v[c])
+    assert all(H.invent('LENA', n, 'african')['african'] >= .55 for n in range(50))
+    ops().add_character(person='NIA'); a = S().character; ops().add_character(person='NIA'); b = S().character
+    H.surprise(a, 500); H.surprise(b, 9); H.surprise(b, 500)            # the way there does not matter
+    x, y = H.members(a), H.members(b); assert np.abs(co(x[1]) - co(y[1])).max() < 3e-4
+    assert sorted(i['name'] for _, i in x[2]) == sorted(i['name'] for _, i in y[2])
+    H.surprise(b, 501); assert np.abs(co(x[1]) - co(H.members(b)[1])).max() > .004
+    # every hairstyle, beard and frame on a very different head
+    for key, slider in (('KITO', 1), ('LENA', -1)):
+        ops().add_character(person=key); r = S().character; p = r.figden_pro_person; p.width = p.fullness = slider
+        body = H.members(r)[1]; skin = co(body); top = skin[:, 2].max(); low = top - people[key]['head'] * top
+        for prop, items in (('hair_style', H.HAIR_STYLES), ('beard', H.BEARDS), ('glasses', H.GLASSES)):
+            slot = 'hair' if prop == 'hair_style' else prop
+            for item in items:
+                setattr(p, prop, item[0]); got = [o for o, i in H.members(r)[2] if C.slot_of(i) == slot]
+                none = item[0] in ('BALD', 'BUZZ', 'NONE', 'STUBBLE') or item[0] == 'ORIGINAL' and not H.pieces(key, slot, 'ORIGINAL')
+                assert bool(got) != none, (key, item[0])
+                for o in got:
+                    v = co(o); mid = np.median(v, 0); assert np.isfinite(v).all() and low - .25 < mid[2] < top + .12 and abs(mid[0]) < .05, (key, item[0], mid)
+                    if slot != 'hair': assert np.median(np.min(np.linalg.norm(v[::97, None] - skin[None, ::3], axis=2), axis=1)) < .03
+            setattr(p, prop, 'ORIGINAL')
+        assert sum(o.name.startswith('Kito Hair') or o.name.startswith('Lena Hair') for o in r.children) == 1
+    # a beard follows speech; a change under a hat stays under the hat
+    ops().add_character(person='MARCO'); r = S().character; r.figden_pro_person.beard = 'JABARI'; r.figden_pro_person.photo = 'KENJI'
+    beard = next(o for o, i in H.members(r)[2] if i['kind'] == 'beard'); assert beard in C.face_meshes(r)
+    k = beard.data.shape_keys.key_blocks; assert max((k['Mouth Open'].data[i].co - k['Basis'].data[i].co).length for i in range(0, 45000, 50)) > .008
+    ops().wear(style='CAP'); r.figden_pro_person.hair_style = 'Slick'
+    hair = next(o for o, i in H.members(r)[2] if i['kind'] == 'hair'); assert any(m.name.startswith(W.COVER) for m in hair.modifiers)
+    # heritage and one-tab changes
+    p = r.figden_pro_person; before = co(H.members(r)[1]); p.european = 1; assert np.abs(co(H.members(r)[1]) - before).max() < 1e-4       # he already is
+    p.african = 1; assert np.abs(co(H.members(r)[1]) - before).max() > .002; p.african = p.european = 0
+    old = H.values(r); ops().surprise(only='NOSE'); new = H.values(r)
+    nose = {s['id'] for s in H.sliders() if s['tab'] == 'NOSE'}; changed = {k for k in {*old, *new} if old.get(k) != new.get(k)}
+    assert changed and changed <= nose | {'number'}, changed
+    ops().surprise(only=''); n = r.figden_pro_person.number; v = H.values(r); assert n > 0
+    ops().surprise(only=''); r.figden_pro_person.number = n; ops().use_number(); assert H.values(r) == v
+    count = len([o for o in bpy.data.objects if o.get('figden_character')])
+    for _ in range(3): assert ops().random_person() == {'FINISHED'} and W.garments(S().character)
+    assert len([o for o in bpy.data.objects if o.get('figden_character')]) == count + 3
+    ops().do_motion(motion='WALK')
+
+
 def test_hands_stay_out_of_the_body():
     import numpy as np
     f = fresh(); C = f.contact; sc = bpy.context.scene
@@ -878,7 +932,7 @@ def test_panels_draw_in_every_state():
     for key in f.motions.LIBRARY:
         pick(f, key); draw()
     ops().add_character(person='ZURI'); draw()
-    for tab in ('FACE', 'EYES', 'NOSE', 'BODY', 'COLOR'): S().person_tab = tab; draw()
+    for tab in ('FACE', 'EYES', 'NOSE', 'MOUTH', 'MORE', 'MIX', 'BODY', 'LOOK'): S().person_tab = tab; draw()
     S().character.figden_pro_person.hair = 'CUSTOM'; ops().save_person(); draw(); S().character = r
     d = tempfile.mkdtemp(); human(True)[0].name = 'Me'
     bpy.ops.wm.obj_export(filepath=d + '/me.obj', export_selected_objects=True, apply_modifiers=True)

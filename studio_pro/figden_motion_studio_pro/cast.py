@@ -118,7 +118,7 @@ def create(context, key):
         arm.display_type = 'STICK'
         rig['figden_character'] = key
         rig['figden_head'] = info['head']
-        rig['figden_person'] = 1        # can be changed with Create a Person
+        rig['figden_person'] = 2        # can be changed with Create a Person
 
         # Body
         verts = z[key + '/v'].astype(np.float32) / info['scale']
@@ -146,34 +146,48 @@ def create(context, key):
         # Eyes, hair, brows, glasses, teeth: all follow the head
         for part in info['parts']:
             t = f"{key}/{part['name']}"
-            if not len(z[t + '/v']):
-                continue
-            pv = z[t + '/v'].astype(np.float32) / part['scale']
-            pm = new_mesh(f"{label} {part['name']}", pv, z[t + '/f'], z[t + '/n'])
-            rough = {'eyes': .12, 'hair': .48}.get(part['kind'], .5)
-            for i, c in enumerate(part['colors']):
-                image = part.get('image') or None
-                look = HAIR_TONE if part['kind'] == 'hair' and image else c
-                pm.materials.append(material(f"{label} {part['name']} {i + 1}", look, rough,
-                                             image=image, clear=bool(image) and part['kind'] != 'mouth'))
-            if t + '/uv' in z.files:
-                layer = pm.uv_layers.new(name='UVMap')
-                uv = z[t + '/uv'].astype(np.float32) / 65535
-                layer.data.foreach_set('uv', uv.ravel())
-            pm.polygons.foreach_set('material_index', z[t + '/m'].astype(np.int32))
-            obj = bpy.data.objects.new(pm.name, pm)
-            collection.objects.link(obj)
-            obj[PART], obj['figden_piece'] = part['kind'], part['name']
-            weight_part(obj, pv, verts, z, names, part['kind'])
+            moves = None
             if f'{t}/s/{info["shapes"][0]}' in z.files:
-                add_shapes(obj, info['shapes'], len(pv), lambda n, t=t: (
-                    np.arange(len(pv)), z[f'{t}/s/{n}'].astype(np.float32) / 200000))
-            attach(obj, rig)
+                moves = {n: z[f'{t}/s/{n}'].astype(np.float32) / 200000 for n in info['shapes']}
+            build_part(z, rig, collection, label, part, key, z[t + '/v'].astype(np.float32) / part['scale'], moves, verts)
     for o in face_meshes(rig):          # a friendly resting face
         o.data.shape_keys.key_blocks['Smile'].value = .55
+    from . import shaping               # it needs this module, so it is loaded here
+    shaping.recolor(rig)
     rig.location.x = place
     context.view_layer.update()
     return body, rig
+
+
+def slot_of(part):
+    """Pieces that can be exchanged between people belong to a slot."""
+    if part['kind'] == 'hair' or part['name'] == 'Bands':
+        return 'hair'
+    return part['kind'] if part['kind'] in ('beard', 'glasses') else ''
+
+
+def build_part(z, rig, collection, label, part, home, points, moves, skin):
+    """One piece of a head. home: the person it was made for; skin: the body it goes on."""
+    t = f"{home}/{part['name']}"
+    mesh = new_mesh(f"{label} {part['name']}", points, z[t + '/f'], z[t + '/n'])
+    rough = {'eyes': .12, 'hair': .48}.get(part['kind'], .5)
+    for i, c in enumerate(part['colors']):
+        image = part.get('image') or None
+        look = HAIR_TONE if part['kind'] == 'hair' and image else c
+        mesh.materials.append(material(f"{label} {part['name']} {i + 1}", look, rough,
+                                       image=image, clear=bool(image) and part['kind'] != 'mouth'))
+    if t + '/uv' in z.files:
+        layer = mesh.uv_layers.new(name='UVMap')
+        layer.data.foreach_set('uv', (z[t + '/uv'].astype(np.float32) / 65535).ravel())
+    mesh.polygons.foreach_set('material_index', z[t + '/m'].astype(np.int32))
+    obj = bpy.data.objects.new(mesh.name, mesh)
+    collection.objects.link(obj)
+    obj[PART], obj['figden_piece'], obj['figden_home'] = part['kind'], part['name'], home
+    weight_part(obj, points, skin, z, meta()['bones'], part['kind'])
+    if moves:
+        add_shapes(obj, list(moves), len(points), lambda n: (np.arange(len(points)), moves[n]))
+    attach(obj, rig)
+    return obj
 
 
 def attach(obj, rig):

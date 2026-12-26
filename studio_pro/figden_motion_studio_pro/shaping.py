@@ -7,7 +7,7 @@ import json
 import os
 import bpy
 import numpy as np
-from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty
+from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty, IntProperty
 from bpy.types import PropertyGroup
 from mathutils.kdtree import KDTree
 from . import cast
@@ -43,6 +43,44 @@ HAIR = {'BLACK': ('Black', (.012, .010, .009)), 'DARK': ('Dark Brown', (.045, .0
 HAIR_ITEMS = [('ORIGINAL', 'Original', ''), *((k, v[0], '') for k, v in HAIR.items()), ('CUSTOM', 'My Color', '')]
 
 
+# -- What can be exchanged between people ------------------------------------------------------
+STYLES = {'Long': 'Long and Straight', 'Waves': 'Long and Loose', 'Fringe': 'Bob with Fringe', 'Bob': 'Angled Bob',
+          'Side': 'Side-Swept Bob', 'Braid': 'Side Braid', 'Crop': 'Short and Textured', 'Slick': 'Combed Back',
+          'Sweep': 'Side Parting'}
+OWN_HAIR = {'ZURI': 'Natural Curls', 'KITO': 'Short Curls', 'IMANI': 'Two Puffs', 'NIA': 'High Ponytail', 'BIBI': 'Bun',
+            'LENA': 'Straight Bob', 'MARCO': 'Quiff', 'KENJI': 'Swept Back', 'TOBI': 'Tousled', 'AMINA': 'Headscarf'}
+HAIR_STYLES = [('ORIGINAL', 'Original', ''), ('BALD', 'No Hair', ''), ('BUZZ', 'Close Shave', ''),
+               *((k, v, '') for k, v in OWN_HAIR.items()), *((k, v, '') for k, v in STYLES.items())]
+BEARDS = (('ORIGINAL', 'Original', ''), ('NONE', 'None', ''), ('STUBBLE', 'Stubble', ''), ('MOUSTACHE', 'Moustache', ''),
+          ('BABU', 'Short Beard', ''), ('JABARI', 'Full Beard', ''))
+GLASSES = (('ORIGINAL', 'Original', ''), ('NONE', 'None', ''), ('Square', 'Square', ''), ('Gold', 'Round Gold', ''),
+           ('KITO', 'Round Blue', ''), ('BABU', 'Round Brown', ''), ('BIBI', 'Round Red', ''))
+MOUSTACHE_ONLY = 2600 * 5       # Babu's first strands are his moustache
+PAINT = {'STUBBLE': (.34, .10), 'MOUSTACHE': (0, .55), 'BABU': (.30, .50), 'JABARI': (.82, 0)}     # full beard, moustache
+CLOSE = {'BUZZ': .88, 'ZURI': .92, 'KITO': .95, 'IMANI': .92, 'Braid': .9, 'Side': .9}       # styles that need a dark scalp below them
+# Which photographs suit whom: heritage, sex, age.
+PHOTOS = {'JABARI': ('african', 'male', 'young'), 'ZURI': ('african', 'female', 'young'), 'NIA': ('african', 'female', 'young'),
+          'AMINA': ('mixed', 'female', 'young'), 'MARCO': ('european', 'male', 'young'), 'LENA': ('european', 'female', 'young'),
+          'KENJI': ('asian', 'male', 'young'), 'BABU': ('african', 'male', 'old'), 'BIBI': ('african', 'female', 'old'),
+          'TOBI': ('european', 'child', 'young'), 'IMANI': ('african', 'child', 'young'), 'KITO': ('african', 'child', 'young')}
+AGES = {'young': 'Young', 'middleage': 'Middle-Aged', 'old': 'Older'}
+
+
+def photo_items():
+    m = cast.meta()
+    out = [('ORIGINAL', 'Original', ''), *((k, v['label'], '') for k, v in m.get('cast', {}).items())]
+    for name in m.get('skins', ()):
+        age, race, sex = name.split('_')
+        race = race.replace('caucasian', 'european')
+        PHOTOS[name] = race, sex.rstrip('2'), age
+        out.append((name, f"{AGES[age]} {race.title()} {'Woman' if sex.startswith('f') else 'Man'}{' 2' if sex[-1] == '2' else ''}", ''))
+    return out
+
+
+PHOTO_ITEMS = photo_items()
+LINEAR = ('african', 'asian', 'feminine')       # one-way shapes: minus is the exact opposite
+
+
 # -- Shape -----------------------------------------------------------------------------------
 def spread(name, count, change):
     """Displacement of every point for one stored change, before the character's own proportions."""
@@ -65,74 +103,119 @@ def matrices(key):
     return _CACHE['m', key]
 
 
-def kind_of(info):
-    return f"{info['sex']}_{info['age']}"
+def shape_name(info, name, sign):
+    whole = _CACHE.setdefault('whole', {s['id']: s['whole'] for s in sliders()})
+    kind = f"{info['sex']}_{info['age']}" if name in LINEAR or whole.get(name) else 'any'
+    return f'{name}{sign}/{kind}'
 
 
 def body_change(key, change):
-    """change: {slider: difference}. Returns the displacement of every point of the body."""
-    info, whole = cast.meta()['cast'][key], {s['id']: s['whole'] for s in sliders()}
-    m = matrices(key)[0]
+    """change: {slider: [(sign, difference)]}. Returns the displacement of every point of the body."""
+    info, m = cast.meta()['cast'][key], matrices(key)[0]
     total = np.zeros((len(m), 3), np.float32)
     for name, signed in change.items():
         for sign, amount in signed:
-            total += spread(f"{name}{sign}/{kind_of(info) if whole[name] else 'any'}/body", len(m), amount)
+            total += spread(shape_name(info, name, sign) + '/body', len(m), amount)
     return np.einsum('vij,vj->vi', m, total)
 
 
-def followers(key, obj, info):
-    """For hair, beards and glasses: which points of the skin each of their points moves with."""
-    cached = _CACHE.get(('f', key, info['name']))
-    if cached is None:
+def proxy_change(key, count, proxy, change):
+    """The same for eyes, lashes, eyebrows, teeth and tongue, which have stored changes of their own."""
+    info, total = cast.meta()['cast'][key], np.zeros((count, 3), np.float32)
+    for name, signed in change.items():
+        for sign, amount in signed:
+            total += spread(f'{shape_name(info, name, sign)}/{proxy}', count, amount)
+    return total @ matrices(key)[1].T
+
+
+def skin_normals(skin):
+    """Smooth outward direction at every point of the body."""
+    if 'corners' not in _CACHE:
         with np.load(cast.PATH, allow_pickle=False) as z:
-            meta = cast.meta()['cast'][key]
-            skin = z[key + '/v'].astype(np.float32) / meta['scale']
-            points = z[f"{key}/{info['name']}/v"].astype(np.float32) / info['scale']
-        low = skin[:, 2].max() - (skin[:, 2].max() - skin[:, 2].min()) * .24
-        pick = np.nonzero(skin[:, 2] > low)[0]
-        tree = KDTree(len(pick))
-        for n, i in enumerate(pick):
-            tree.insert(skin[i], n)
-        tree.balance()
-        ids, share = np.zeros((len(points), 4), int), np.zeros((len(points), 4), np.float32)
-        rigid = info.get('rigid', len(points))
-        for n, q in enumerate(points[:rigid]):
-            found = tree.find_n(q, 4)
-            ids[n] = pick[[f[1] for f in found]]
-            share[n] = [1 / (f[2] + .002) for f in found]
-        share /= np.maximum(share.sum(1, keepdims=True), 1e-9)
-        frame = None
-        if rigid < len(points):        # glasses move as one piece, with the bridge of the nose and ears
-            middle = points[rigid:].mean(0)
-            frame = np.unique(pick[[f[1] for q in points[rigid:][::7] for f in tree.find_n(q, 3)]])
-            frame = frame, middle
-        cached = _CACHE['f', key, info['name']] = ids, share, rigid, frame
-    ids, share, rigid, frame = cached
-    return ids, share, rigid, frame
+            flat, sizes = z['faces'].astype(int), z['sizes'].astype(int)
+        first = np.cumsum(sizes) - sizes
+        _CACHE['corners'] = np.stack([flat[first], flat[first + 1], flat[first + 2], flat[first + sizes - 1]], 1)
+    c = _CACHE['corners']
+    f = np.cross(skin[c[:, 2]] - skin[c[:, 0]], skin[c[:, 3]] - skin[c[:, 1]])
+    n = np.zeros((len(skin), 3))
+    for i in range(4):
+        for a in range(3):
+            n[:, a] += np.bincount(c[:, i], f[:, a], len(skin))
+    return (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(np.float32)
 
 
-def part_change(key, obj, info, change, skin):
-    if info.get('proxy'):
-        whole, person = {s['id']: s['whole'] for s in sliders()}, cast.meta()['cast'][key]
-        count, total = len(obj.data.vertices), None
-        for name, signed in change.items():
-            for sign, amount in signed:
-                t = f"{name}{sign}/{kind_of(person) if whole[name] else 'any'}/{info['proxy']}"
-                if t + '/i' in data():
-                    total = (0 if total is None else total) + spread(t, count, amount)
-        if total is not None:
-            return total @ matrices(key)[1].T
-        if info['kind'] != 'hair':
-            return None
-    ids, share, rigid, frame = followers(key, obj, info)
-    d = (skin[ids] * share[:, :, None]).sum(1)
-    if frame is not None:
-        d[rigid:] = skin[frame[0]].mean(0)
-    return d.astype(np.float32)
+def ties(home, part):
+    """For hair, beards and glasses: where they sit on the person they were made for, and which points
+    of the skin each of their points follows. All bodies share one layout, so this fits everybody."""
+    if (home, part['name']) in _CACHE:
+        return _CACHE[home, part['name']]
+    with np.load(cast.PATH, allow_pickle=False) as z:
+        skin = z[home + '/v'].astype(np.float32) / cast.meta()['cast'][home]['scale']
+        points = z[f"{home}/{part['name']}/v"].astype(np.float32) / part['scale']
+        flat, ends = z['faces'].astype(int), np.cumsum(z['sizes'].astype(int))
+        head = np.unique(np.concatenate([flat[ends[f] - z['sizes'][f]:ends[f]] for f in z['head']]))
+    pick = np.nonzero(skin[:, 2] > skin[:, 2].max() - np.ptp(skin[:, 2]) * .24)[0]
+    tree = KDTree(len(pick))
+    for n, i in enumerate(pick):
+        tree.insert(skin[i], n)
+    tree.balance()
+    if part['kind'] == 'glasses':       # one stiff piece, carried by the nose and temples around it
+        ids = np.unique(pick[[f[1] for q in points[::7] for f in tree.find_n(q, 3)]])
+        out = dict(points=points, skin=skin, head=head, stiff=ids)
+    else:
+        strands = len(points) > 20000     # loose strands start on the skin: four points each will do
+        n = 4 if strands else 10
+        ids, share = np.zeros((len(points), n), int), np.zeros((len(points), n), np.float32)
+        for i, q in enumerate(points):
+            found = tree.find_n(q, n + 1)
+            ids[i] = pick[[f[1] for f in found[:n]]]
+            far = found[n][2] + 1e-6
+            share[i] = [(1 - f[2] / far) ** 2 / (f[2] + .004) + 1e-6 for f in found[:n]]
+        share /= share.sum(1, keepdims=True)
+        base = (skin[ids] * share[..., None]).sum(1)
+        n = (skin_normals(skin)[ids] * share[..., None]).sum(1)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+        off = points - base
+        near = np.clip(1.6 - np.linalg.norm(off, axis=1) / .025, 0, 1)      # only hair lying on the head
+        out = dict(points=points, skin=skin, head=head, ids=ids, share=share, base=base,
+                   above=(off * n).sum(1), near=near, off=off, strands=strands)
+    _CACHE[home, part['name']] = out
+    return out
 
 
-def difference(old, new):
+def place(home, part, skin):
+    """Where the piece belongs on a person with this skin (all points of the body)."""
+    t = ties(home, part)
+    size = float(np.sqrt(skin[t['head']].var(0).sum() / t['skin'][t['head']].var(0).sum()))
+    if 'stiff' in t:
+        a, b = t['skin'][t['stiff']], skin[t['stiff']]
+        grow = np.clip(np.sqrt(b.var(0) / a.var(0)), size * .8, size * 1.25)
+        return (t['points'] - a.mean(0)) * (grow[0], grow[1], size) + b.mean(0)
+    base = np.einsum('ij,ijk->ik', t['share'], skin[t['ids']])
+    out = base + t['off'] * size
+    if t['strands']:
+        return out
+    n = np.einsum('ij,ijk->ik', t['share'], skin_normals(skin)[t['ids']])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+    lift = .005 if part['count'] < 1100 else 0      # coarse hair would let the head through between its points
+    short = t['above'] * size + lift - ((out - base) * n).sum(1)       # sunk deeper than where it was made
+    return out + n * (np.maximum(short, 0) * t['near'])[:, None]
+
+
+def moved(home, part, before, after):
+    """How far the piece moves when the skin changes."""
+    t = ties(home, part)
+    if t.get('strands'):
+        a, b = t['skin'][t['head']], [np.sqrt(s[t['head']].var(0).sum()) for s in (before, after)]
+        size = float((b[1] - b[0]) / np.sqrt(a.var(0).sum()))
+        return np.einsum('ij,ijk->ik', t['share'], (after - before)[t['ids']]) + t['off'] * size
+    return place(home, part, after) - place(home, part, before)
+
+
+def difference(name, old, new):
     """Steps from the old to the new value of a slider. Plus and minus are different shapes."""
+    if name in LINEAR:
+        return [('+', new - old)] if abs(new - old) > 1e-6 else []
     out = []
     for sign, a, b in (('+', max(old, 0), max(new, 0)), ('-', max(-old, 0), max(-new, 0))):
         if abs(b - a) > 1e-6:
@@ -140,27 +223,49 @@ def difference(old, new):
     return out
 
 
+def coords(points):
+    co = np.empty(len(points) * 3, np.float32)
+    points.foreach_get('co', co)
+    return co.reshape(-1, 3)
+
+
 def push(mesh, d):
     """Move the resting points and every expression by the same amount."""
-    co = np.empty(len(mesh.vertices) * 3, np.float32)
-    flat = d.astype(np.float32).ravel()
     for points in [mesh.vertices, *([k.data for k in mesh.shape_keys.key_blocks] if mesh.shape_keys else [])]:
-        points.foreach_get('co', co)
-        points.foreach_set('co', co + flat)
+        points.foreach_set('co', (coords(points) + d).astype(np.float32).ravel())
     mesh.update()
 
 
+def part_info(obj):
+    """The description of a piece, wherever it was made."""
+    m, name, home = cast.meta(), obj.get('figden_piece'), obj.get('figden_home')
+    if name in m['styles'] and m['styles'][name]['home'] == home:
+        return m['styles'][name]
+    return next((p for p in m['cast'].get(home, {}).get('parts', ()) if p['name'] == name), None)
+
+
 def members(rig):
-    """(object, part description) of the body and everything that belongs to the head."""
-    key = rig['figden_character']
-    parts = {p['name']: p for p in cast.meta()['cast'][key]['parts']}
+    """(key, body, [(object, part description)]) for everything that belongs to the head."""
     body = next((o for o in rig.children if o.get('figden_body')), None)
-    return key, body, [(o, parts[o['figden_piece']]) for o in rig.children
-                       if o.get('figden_piece') in parts]
+    return rig['figden_character'], body, [(o, part_info(o)) for o in rig.children if o.get('figden_piece') and part_info(o)]
 
 
 def supported(rig):
-    return bool(rig and rig.get(READY) and rig.get('figden_character') in cast.meta().get('cast', {}))
+    return bool(rig and rig.get(READY) == 2 and rig.get('figden_character') in cast.meta().get('cast', {}))
+
+
+def heritage(rig):
+    """How far this person's features are from the photographed European face, after mixing."""
+    p, info = rig.figden_pro_person, cast.meta()['cast'][rig['figden_character']]
+    own = info['roots']
+    mix = {'african': p.african, 'asian': p.asian, 'caucasian': p.european}
+    total = sum(mix.values())
+    share = min(total, 1)
+    out = {r: round(share * (mix[r] / total if total else 0) - share * own.get(r, 0), 5) for r in ('african', 'asian')}
+    f = p.feminine
+    towards = f > 0 if info['sex'] == 'male' else f < 0
+    out['feminine'] = round(f * (.8 if towards else .3), 5)
+    return out
 
 
 def reshape(rig):
@@ -168,25 +273,115 @@ def reshape(rig):
     key, body, parts = members(rig)
     if body is None or len(body.data.vertices) != 13380:
         return False
-    want = {s['id']: round(getattr(rig.figden_pro_person, s['id']), 5) for s in sliders()}
-    skins = {}
-    for obj, info in [(body, None), *parts]:
-        mesh = obj.data
-        if info and len(mesh.vertices) != info['count']:
-            continue                     # edited by hand: leave it alone
+    want = {s['id']: round(getattr(rig.figden_pro_person, s['id']), 5) for s in sliders()} | heritage(rig)
+    note = json.dumps({k: v for k, v in want.items() if v})
+
+    def step(mesh):
         have = json.loads(mesh.get(DONE, '{}'))
-        change = {k: difference(have.get(k, 0), v) for k, v in want.items()}
-        change = {k: v for k, v in change.items() if v}
-        if not change:
-            continue
-        code = json.dumps(change, sort_keys=True)
-        if code not in skins:
-            skins[code] = body_change(key, change)
-        d = skins[code] if info is None else part_change(key, obj, info, change, skins[code])
-        if d is not None:
-            push(mesh, d)
-        mesh[DONE] = json.dumps({k: v for k, v in want.items() if v})
+        change = {k: difference(k, have.get(k, 0), v) for k, v in want.items()}
+        return {k: v for k, v in change.items() if v}
+    change = step(body.data)
+    before = after = None
+    if change:
+        before = coords(body.data.vertices)
+        d = body_change(key, change)
+        after = before + d
+        push(body.data, d)
+        body.data[DONE] = note
+    for obj, info in parts:
+        mesh = obj.data
+        if len(mesh.vertices) < 3 or (len(mesh.vertices) != info['count'] and 'figden_cut' not in obj):
+            continue                     # edited by hand: leave it alone
+        if info.get('proxy') and info['kind'] != 'hair':
+            own = step(mesh)
+            if own:
+                push(mesh, proxy_change(key, len(mesh.vertices), info['proxy'], own))
+                mesh[DONE] = note
+        elif change:
+            d = moved(obj['figden_home'], info, before, after)
+            push(mesh, d[:len(mesh.vertices)])
     return True
+
+
+# -- Exchanging hair, beards and glasses -------------------------------------------------------------
+def pieces(key, slot, value):
+    """[(home, part description, points to keep)] for one choice."""
+    m = cast.meta()
+    if value in ('NONE', 'BALD', 'BUZZ', 'STUBBLE'):
+        return []
+    if value in m['styles']:
+        return [(m['styles'][value]['home'], m['styles'][value], None)]
+    home, keep_first = key if value == 'ORIGINAL' else value, None
+    if value == 'MOUSTACHE':
+        home, keep_first = 'BABU', MOUSTACHE_ONLY
+    return [(home, p, keep_first) for p in m['cast'][home]['parts'] if cast.slot_of(p) == slot]
+
+
+def discard(obj):
+    mesh = obj.data
+    mats = [m for m in mesh.materials if m]
+    bpy.data.objects.remove(obj)
+    if mesh.users == 0:
+        bpy.data.meshes.remove(mesh)
+    for m in mats:
+        if m.users == 0:
+            bpy.data.materials.remove(m)
+
+
+def exchange(rig):
+    """Put on the chosen hairstyle, beard and glasses. Returns True if anything changed."""
+    p, (key, body, parts) = rig.figden_pro_person, members(rig)
+    if body is None or len(body.data.vertices) != 13380:
+        return False
+    worn = json.loads(rig.get('figden_slots', '{}'))
+    want = {'hair': p.hair_style, 'beard': p.beard, 'glasses': p.glasses}
+    changed = [s for s, v in want.items() if worn.get(s, 'ORIGINAL') != v]
+    if not changed:
+        return False
+    skin, keys = coords(body.data.vertices), body.data.shape_keys.key_blocks
+    collection = body.users_collection[0]
+    label = cast.meta()['cast'][key]['label']
+    with np.load(cast.PATH, allow_pickle=False) as z:
+        for slot in changed:
+            for obj, info in parts:
+                if cast.slot_of(info) == slot:
+                    discard(obj)
+            for home, info, first in pieces(key, slot, want[slot]):
+                points, moves = place(home, info, skin), None
+                if slot == 'beard':
+                    t = ties(home, info)
+                    moves = {k.name: ((coords(k.data) - skin)[t['ids']] * t['share'][..., None]).sum(1) for k in keys[1:]}
+                obj = cast.build_part(z, rig, collection, label, info, home, points, moves, skin)
+                if first:
+                    trim(obj, first)
+                if moves:
+                    for k in obj.data.shape_keys.key_blocks[1:]:
+                        k.value = keys[k.name].value
+                    follow_expressions(body, obj)
+    rig['figden_slots'] = json.dumps(want)
+    return True
+
+
+def follow_expressions(body, obj):
+    """If the face is already animated, a new beard plays the same animation."""
+    have = body.data.shape_keys.animation_data
+    if have and have.action:
+        ad = obj.data.shape_keys.animation_data_create()
+        ad.action = have.action
+        if hasattr(ad, 'action_slot') and have.action_slot:
+            ad.action_slot = have.action_slot
+
+
+def trim(obj, first):
+    """Keep only the first points (whole strands)."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=bm.verts[first:], context='VERTS')
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj['figden_cut'] = first
 
 
 # -- Colour ----------------------------------------------------------------------------------
@@ -204,7 +399,7 @@ def base_input(mat):
 
 
 def color_source(mat):
-    return next((n for n in mat.node_tree.nodes if n.type in ('TEX_IMAGE', 'ATTRIBUTE')), None)
+    return next((n for n in mat.node_tree.nodes if n.type in ('TEX_IMAGE', 'ATTRIBUTE') and n.name != 'FIGDEN Marks'), None)
 
 
 def set_tone(mat, tone):
@@ -262,25 +457,92 @@ def set_hair(mat, color):
     tint.inputs[2].default_value = (*(c * gain for c in color), 1)
 
 
+NATURAL = {'MARCO': 'BROWN', 'LENA': 'AUBURN', 'TOBI': 'BROWN', 'BABU': 'SILVER', 'BIBI': 'SILVER'}
+
+
+def hair_of(rig):
+    """(chosen colour or None, colour to use where there is no original)."""
+    p = rig.figden_pro_person
+    color = None if p.hair == 'ORIGINAL' else tuple(p.hair_color) if p.hair == 'CUSTOM' else HAIR[p.hair][1]
+    return color, color or HAIR[NATURAL.get(rig['figden_character'], 'BLACK')][1]
+
+
+def paint_marks(mat, full, moustache, crown, color):
+    """Darken the photograph where a beard or very short hair grows."""
+    socket = base_input(mat)
+    if socket is None:
+        return
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    marks = mixer(mat, 'FIGDEN Marks', 'ShaderNodeTexImage')
+    if marks.image is None:
+        marks.image = cast.picture('marks.webp')
+        marks.image.colorspace_settings.name = 'Non-Color'
+    split = mixer(mat, 'FIGDEN Split', 'ShaderNodeSeparateColor')
+    links.new(marks.outputs['Color'], split.inputs[0])
+    last = nodes['FIGDEN Tint'].outputs[0]
+    beard = [mixer(mat, f'FIGDEN Beard {i}', 'ShaderNodeMath') for i in range(2)]
+    beard[0].operation, beard[1].operation = 'MULTIPLY', 'MULTIPLY_ADD'
+    beard[0].inputs[1].default_value, beard[1].inputs[1].default_value = full, moustache
+    links.new(split.outputs[0], beard[0].inputs[0])
+    links.new(split.outputs[1], beard[1].inputs[0])
+    links.new(beard[0].outputs[0], beard[1].inputs[2])
+    scalp = mixer(mat, 'FIGDEN Scalp', 'ShaderNodeMath')
+    scalp.operation, scalp.inputs[1].default_value = 'MULTIPLY', crown
+    links.new(split.outputs[2], scalp.inputs[0])
+    for name, amount in (('FIGDEN Beard Color', beard[1]), ('FIGDEN Scalp Color', scalp)):
+        mix = mixer(mat, name, 'ShaderNodeMixRGB')
+        links.new(amount.outputs[0], mix.inputs[0])
+        links.new(last, mix.inputs[1])
+        dark = .30 if 'Scalp' in name else .8        # scalp shows between very short hairs
+        mix.inputs[2].default_value = (*(c * dark + .004 for c in color), 1)
+        last = mix.outputs[0]
+    links.new(last, socket)
+
+
+def set_photo(rig, body, name):
+    """Use another person's skin: the photograph on the head and matching colours on the body."""
+    key = rig['figden_character']
+    name = key if name == 'ORIGINAL' else name
+    if body.data.get('figden_photo', key) == name:
+        return
+    person = name in cast.meta()['cast']
+    for slot in body.material_slots:
+        node = color_source(slot.material) if slot.material else None
+        if node and node.type == 'TEX_IMAGE':
+            node.image = cast.picture(f'{name.lower()}_skin.webp' if person else f'skin_{name}.webp')
+    with np.load(cast.PATH, allow_pickle=False) as z:
+        tint = z[f'{name}/tint' if person else f'skin/{name}'].astype(np.float32) / 255
+    attr = body.data.color_attributes.get('Skin')
+    if attr and len(attr.data) == len(tint):
+        attr.data.foreach_set('color', np.column_stack([tint ** 2.2, np.ones(len(tint))]).astype(np.float32).ravel())
+    body.data['figden_photo'] = name
+
+
 def recolor(rig):
     p = rig.figden_pro_person
     key, body, parts = members(rig)
+    color, natural = hair_of(rig)
+    beard = p.beard if p.beard != 'ORIGINAL' else key
     if body:
+        set_photo(rig, body, p.photo)
         for slot in body.material_slots:
-            if slot.material and not slot.material.name.split('.')[0].endswith('Underwear'):
+            node = color_source(slot.material) if slot.material else None
+            if node:
                 set_tone(slot.material, p.skin)
-    color = None if p.hair == 'ORIGINAL' else tuple(p.hair_color) if p.hair == 'CUSTOM' else HAIR[p.hair][1]
+                if node.type == 'TEX_IMAGE':
+                    paint_marks(slot.material, *PAINT.get(beard, (0, 0)), CLOSE.get(p.hair_style, 0), natural)
     for obj, info in parts:
         mats = [s.material for s in obj.material_slots if s.material]
-        if info['kind'] == 'hair' and key != 'AMINA':
+        own = obj['figden_home'] == key and info['name'] not in cast.meta()['styles']
+        if info['kind'] == 'hair' and obj['figden_home'] != 'AMINA':
             for m in mats:
-                set_hair(m, color)
+                set_hair(m, color if own else natural)
         elif info['kind'] == 'brows':       # eyebrows are a little darker than the hair
             for m in mats:
                 set_hair(m, color and tuple(c * .55 for c in color))
-        elif info['name'] == 'Face':
-            for m in mats[:info.get('hairs', 0)]:
-                set_hair(m, color)
+        elif info['kind'] == 'beard':
+            for m in mats:
+                set_hair(m, color if own else natural)
         elif info['kind'] == 'eyes' and mats:
             node = color_source(mats[0])
             name = f"eyes_{cast.meta()['cast'][key]['eye']}" if p.eyes == 'ORIGINAL' else p.eyes
@@ -306,6 +568,24 @@ def on_color(self, context):
         recolor(self.id_data)
 
 
+def on_piece(self, context):
+    rig = self.id_data
+    if not QUIET[0] and supported(rig) and exchange(rig):
+        recolor(rig)
+        tidy(context, rig)
+
+
+def tidy(context, rig):
+    """Hide the part of a new hairstyle that is under a hat."""
+    from . import wardrobe
+    if any(wardrobe.style_of(o) and wardrobe.style_of(o).kind == 'HAT' for o in wardrobe.garments(rig)):
+        body = wardrobe.Body(context, members(rig)[1], rig)
+        try:
+            wardrobe.tuck_hair(body)
+        finally:
+            body.free()
+
+
 def on_height(self, context):
     if not QUIET[0] and supported(self.id_data):
         resize(self.id_data)
@@ -314,8 +594,19 @@ def on_height(self, context):
 class FIGDENPRO_Person(PropertyGroup):
     skin: FloatProperty(name='Skin Tone', description='Lighter to the left, darker to the right',
                         min=-1, max=1, subtype='FACTOR', update=on_color)
-    hair: EnumProperty(name='Hair', items=HAIR_ITEMS, update=on_color)
-    hair_color: FloatVectorProperty(name='Hair Color', subtype='COLOR', size=3, min=0, max=1,
+    photo: EnumProperty(name='Skin', description='Whose skin: the photograph and its colours',
+                        items=PHOTO_ITEMS, update=on_color)
+    hair_style: EnumProperty(name='Hairstyle', items=HAIR_STYLES, update=on_piece)
+    beard: EnumProperty(name='Beard', items=BEARDS, update=on_piece)
+    glasses: EnumProperty(name='Glasses', items=GLASSES, update=on_piece)
+    african: FloatProperty(name='African Features', min=0, max=1, subtype='FACTOR', update=on_shape)
+    asian: FloatProperty(name='Asian Features', min=0, max=1, subtype='FACTOR', update=on_shape)
+    european: FloatProperty(name='European Features', min=0, max=1, subtype='FACTOR', update=on_shape)
+    feminine: FloatProperty(name='Masculine / Feminine', min=-1, max=1, subtype='FACTOR', update=on_shape)
+    number: IntProperty(name='Face Number', min=0, max=2147483647,
+                        description='Every number is a different person. Write it down to get the same one again')
+    hair: EnumProperty(name='Hair Color', items=HAIR_ITEMS, update=on_color)
+    hair_color: FloatVectorProperty(name='My Color', subtype='COLOR', size=3, min=0, max=1,
                                     default=(.30, .02, .10), update=on_color)
     eyes: EnumProperty(name='Eyes', items=EYES, update=on_color)
     height: FloatProperty(name='Height', description="1 is this person's natural height", default=1,
@@ -332,11 +623,15 @@ def declare():
 declare()
 
 
+CHOICES = {'photo': PHOTO_ITEMS, 'hair_style': HAIR_STYLES, 'beard': BEARDS, 'glasses': GLASSES, 'hair': HAIR_ITEMS, 'eyes': EYES}
+NUMBERS = ('skin', 'african', 'asian', 'european', 'feminine')
+
+
 def values(rig):
     p = rig.figden_pro_person
-    out = {s['id']: round(getattr(p, s['id']), 4) for s in sliders() if abs(getattr(p, s['id'])) > 1e-4}
-    out.update(skin=round(p.skin, 4), hair=p.hair, eyes=p.eyes, height=round(p.height, 4),
-               hair_color=[round(c, 4) for c in p.hair_color])
+    out = {k: round(getattr(p, k), 4) for k in (*(s['id'] for s in sliders()), *NUMBERS) if abs(getattr(p, k)) > 1e-4}
+    out.update({k: getattr(p, k) for k in CHOICES})
+    out.update(height=round(p.height, 4), number=p.number, hair_color=[round(c, 4) for c in p.hair_color])
     return out
 
 
@@ -345,43 +640,111 @@ def set_values(rig, new):
     p = rig.figden_pro_person
     QUIET[0] = True
     try:
-        for s in sliders():
-            setattr(p, s['id'], float(new.get(s['id'], 0)))
-        p.skin, p.height = float(new.get('skin', 0)), float(new.get('height', 1))
-        hair, eyes = new.get('hair', 'ORIGINAL'), new.get('eyes', 'ORIGINAL')
-        p.hair = hair if hair in dict((i[0], 1) for i in HAIR_ITEMS) else 'ORIGINAL'
-        p.eyes = eyes if eyes in dict((i[0], 1) for i in EYES) else 'ORIGINAL'
+        for k in (*(s['id'] for s in sliders()), *NUMBERS):
+            setattr(p, k, float(new.get(k, 0)))
+        for k, items in CHOICES.items():
+            v = new.get(k, 'ORIGINAL')
+            setattr(p, k, v if any(v == i[0] for i in items) else 'ORIGINAL')
+        p.height, p.number = float(new.get('height', 1)), int(new.get('number', 0))
         if 'hair_color' in new:
             p.hair_color = new['hair_color']
     finally:
         QUIET[0] = False
     reshape(rig)
+    exchange(rig)
     recolor(rig)
     resize(rig)
 
 
-def surprise(rig, seed=None):
-    """A new, believable person: many small changes instead of a few extreme ones."""
-    rng = np.random.default_rng(seed)
-    info = cast.meta()['cast'][rig['figden_character']]
-    new = {}
+# -- New faces without end ------------------------------------------------------------------------
+GROUPS = {'MIX': ('african', 'asian', 'european', 'feminine'),
+          'LOOK': ('photo', 'skin', 'hair_style', 'hair', 'beard', 'glasses', 'eyes')}
+ROOTS = (('SAME', 'Same as Character', 'Keep the heritage of the chosen character'), ('ANY', 'Any', 'From anywhere in the world'),
+         ('african', 'African', ''), ('asian', 'Asian', ''), ('european', 'European', ''))
+# How strongly the finer sliders vary. The rest use 1.
+CALM = {'brow_tilt': .5, 'age': .5, 'eye_up': .5, 'eye_inner': .6, 'nose_flare': .7, 'mouth_up': .5, 'mouth_corners': .45, 'laugh_lines': .5,
+        'eye_bags': .4, 'chin_cleft': .6, 'depth': .6, 'height_face': .7, 'eye_open': .7, 'eye_gap': .7, 'brow_ridge': .7, 'mouth_out': .6,
+        'nose_depth': .7, 'nose_bridge': .7, 'ear_wing': .6, 'nose_base': .6, 'mouth_width': .65, 'cheek_inner': .45, 'lips': .75, 'lip_upper': .7, 'lip_lower': .7, 'fullness': .8,
+        'square': .8, 'cheek_full': .8, 'philtrum': .6, 'nose_curve': .7, 'nose_length': .8}
+WOMEN = {'african': 'ZURI ZURI NIA NIA KITO BUZZ BIBI Braid IMANI AMINA', 'asian': 'Long Long Fringe Bob Waves Side NIA BIBI Braid',
+         'european': 'LENA Long Waves Bob Fringe Side NIA BIBI Braid Braid'}
+MEN = {'african': 'BUZZ BUZZ BUZZ KITO KITO BALD ZURI Crop', 'asian': 'KENJI Crop Crop Slick TOBI',
+       'european': 'MARCO MARCO Crop Slick KENJI TOBI'}
+GIRLS = {'african': 'IMANI IMANI IMANI ZURI NIA KITO', 'asian': 'Fringe Fringe Bob NIA Long', 'european': 'NIA Fringe LENA Long Braid'}
+BOYS = {'african': 'KITO KITO BUZZ BUZZ', 'asian': 'Crop TOBI KENJI', 'european': 'TOBI TOBI Crop'}
+
+
+def invent(key, number, roots='SAME', variety=1.0):
+    """The settings of person number so-and-so. The same number always gives the same person."""
+    info = cast.meta()['cast'][key]
+    rng = np.random.default_rng([int(number), sorted(cast.meta()['cast']).index(key)])
+    pick = lambda items: str(items[int(rng.integers(len(items)))])
+    age, male = info['age'], info['sex'] == 'male'
+    names = {'african': 'african', 'asian': 'asian', 'caucasian': 'european'}
+    own = names[max(info['roots'], key=info['roots'].get)]
+    main = {'SAME': own, 'ANY': pick(('african', 'asian', 'european'))}.get(roots, roots)
+    new = {'number': int(number)}
+    # Heritage: mostly one, often with something of another
+    mixed = rng.random() < .35
+    if main != own or mixed:
+        other = pick([r for r in ('african', 'asian', 'european') if r != main])
+        part = float(rng.uniform(.1, .4)) if mixed else 0
+        new[main], new[other] = 1 - part, part
+    new['feminine'] = float(np.clip(rng.normal(0, .22), -.5, .5)) * min(variety, 1.2)
+    # Shape
     for s in sliders():
-        if s['tab'] == 'BODY':
-            continue
-        new[s['id']] = float(np.clip(rng.normal(0, .42), -.95, .95))
-    new['age'] = float(np.clip(rng.normal(0, .25), -.5, .6)) if info['age'] == 'young' else 0.0
-    new['brow_tilt'] = new['brow_tilt'] * .5
+        k = s['id']
+        if s['tab'] != 'BODY':
+            wide = .37 * CALM.get(k, 1) * variety
+            new[k] = float(np.clip(rng.normal(0, wide), -2.2 * wide, 2.2 * wide))
+    new['brow_tilt'] = max(new['brow_tilt'], -.08)          # nobody is born angry
+    if age != 'old':
+        new['eye_bags'], new['laugh_lines'] = -abs(new['eye_bags']), min(new['laugh_lines'], .1)
+    if age == 'child':
+        new['age'] = -abs(new['age']) * .5
+        new['nose_depth'], new['jaw'] = min(new['nose_depth'], 0), min(new['jaw'], .1)
     new['weight'] = float(np.clip(rng.normal(.02, .35), -.7, .9))
-    if info['age'] != 'child':
+    if age != 'child':
         new['muscle'] = float(np.clip(rng.normal(0, .35), -.6, .8))
         new['hips'] = float(rng.uniform(-.3, .4))
-    new['skin'] = float(np.clip(rng.normal(0, .35), -.8, .8))
     new['height'] = float(np.clip(rng.normal(1, .04), .9, 1.1))
-    dark = info['skin'][0] < .55
-    natural = ['ORIGINAL', 'BLACK', 'DARK', 'BROWN'] if dark else ['ORIGINAL', 'DARK', 'BROWN', 'AUBURN', 'GINGER', 'BLONDE']
-    new['hair'] = str(rng.choice(natural)) if info['age'] != 'old' else str(rng.choice(['ORIGINAL', 'SILVER', 'WHITE']))
-    new['eyes'] = str(rng.choice(['ORIGINAL', 'eyes_darkbrown', 'eyes_brown'] if dark else [e[0] for e in EYES]))
+    # Skin
+    group = 'child' if age == 'child' else info['sex']
+    ages = {'child': ('young',), 'young': ('young', 'young', 'young', 'middleage'), 'old': ('old', 'old', 'middleage')}[age]
+    want = pick(ages)
+    fits = [k for k, (r, s, a) in PHOTOS.items() if r == main and a == want and (s == group or (group == 'child' and s == 'female'))]
+    fits += ['AMINA'] if mixed and group != 'male' and age != 'old' else []
+    new['photo'] = pick(sorted(fits)) if fits else 'ORIGINAL'
+    new['skin'] = float(np.clip(rng.normal(0, .30), -.7, .7))
+    # Hair
+    table = (BOYS if male else GIRLS) if age == 'child' else MEN if male else WOMEN
+    new['hair_style'] = pick(table[main].split())
+    if age == 'old' and new['hair_style'] in ('IMANI', 'Fringe', 'Side', 'KENJI', 'TOBI'):
+        new['hair_style'] = 'Slick' if male else 'BIBI'
+    colors = {'african': 'BLACK BLACK BLACK DARK', 'asian': 'BLACK BLACK DARK', 'european': 'DARK BROWN BROWN AUBURN GINGER BLONDE BLONDE'}
+    new['hair'] = pick('SILVER SILVER WHITE'.split() if age == 'old' else colors[main].split())
+    new['beard'], new['glasses'] = 'NONE', 'NONE'
+    if male and age != 'child':
+        new['beard'] = pick('NONE NONE NONE STUBBLE STUBBLE MOUSTACHE BABU JABARI JABARI'.split())
+    if rng.random() < (.45 if age == 'old' else .15):
+        new['glasses'] = pick(('Square', 'Square', 'Gold', 'KITO', 'BABU', 'BIBI'))
+    new['eyes'] = pick('eyes_darkbrown eyes_darkbrown eyes_brown'.split() if main != 'european' else [e[0] for e in EYES[1:]])
+    return new
+
+
+def surprise(rig, number=None, roots='SAME', variety=1.0, only=None):
+    """A new person. only: change just one tab and keep the rest."""
+    if number is None:
+        number = int(np.random.default_rng().integers(1, 2 ** 31 - 1))
+    new = invent(rig['figden_character'], number, roots, variety)
+    if only:
+        group = GROUPS.get(only) or [s['id'] for s in sliders() if s['tab'] == only] + (['height'] if only == 'BODY' else [])
+        now = values(rig)
+        for k in group:
+            now.pop(k, None)
+        new = {**now, **{k: v for k, v in new.items() if k in group}, 'number': 0}
     set_values(rig, new)
+    return number
 
 
 # -- My people -----------------------------------------------------------------------------------

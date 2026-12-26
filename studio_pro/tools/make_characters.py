@@ -551,13 +551,9 @@ def beard_mask(H, full, moustache):
     return k
 
 
-def grow_beard(H, skin, part, k, color, count, length, rng, paint=.75):
-    """Short tapered hairs on the skin, over a darker painted base."""
+def grow_beard(H, part, k, color, count, length, rng):
+    """Short tapered hairs on the skin. The darker base under them is painted by the MARKS picture."""
     b, s, n = H.vs, H.size, normals(H.vs)
-    mask = skin.raster(k, 3.0)
-    grain = cv2.GaussianBlur(rng.random(mask.shape[:2]).astype(np.float32), (0, 0), .9)[..., None]
-    grain = (grain - grain.mean()) / grain.std()
-    skin.mix(np.clip(mask * (1 + grain * .20), 0, 1), np.array(color) ** (1 / 2.2), paint)
     faces = np.array([f for f in BODY if len(f) == 4 and k[f].mean() > .03])
     area = np.linalg.norm(np.cross(b[faces[:, 2]] - b[faces[:, 0]], b[faces[:, 3]] - b[faces[:, 1]]), axis=1)
     w = area * k[faces].mean(1) ** 1.3
@@ -715,6 +711,50 @@ def base_shape(spec):
     return v
 
 
+# Extra hairstyles and glasses: made on one person, worn by anyone.
+STYLES = {'Long': ('LENA', 'culturalibre_hair_01', BROWN), 'Waves': ('LENA', 'long01', BROWN), 'Fringe': ('LENA', 'toigo_blunt_bob_with_bangs', BLACK),
+          'Bob': ('LENA', 'toigo_inverted_bob', BROWN), 'Side': ('LENA', 'bob01', BLACK), 'Braid': ('LENA', 'elvs_double_mh_braid', BLACK),
+          'Crop': ('MARCO', 'short01', BLACK), 'Slick': ('MARCO', 'short04', BLACK), 'Sweep': ('MARCO', 'short03', BROWN)}
+FRAMES = {'Square': ((.02, .02, .025), False), 'Gold': ((.55, .36, .12), True)}
+# Photographs that nobody in the cast uses, as they are.
+SKINS = {f'{age}_{race}_{sex}': (f'skin_{age}_{race}_{sex}', gain) for age, race, sex, gain in (
+    ('middleage', 'african', 'female', (1.12, 1.28, 1.36)), ('middleage', 'african', 'male', (1.10, 1.10, 1.10)),
+    ('middleage', 'asian', 'female', (.95, .92, .89)), ('middleage', 'asian', 'male', (.95, .92, .89)),
+    ('middleage', 'caucasian', 'female', (.98, .95, .92)), ('middleage', 'caucasian', 'male', (.97, .95, .93)),
+    ('old', 'asian', 'female', (.95, .92, .89)), ('old', 'asian', 'male', (.95, .92, .89)),
+    ('old', 'caucasian', 'female', (.98, .95, .92)), ('old', 'caucasian', 'male', (.97, .95, .93)),
+    ('young', 'asian', 'female', (.96, .93, .90)), ('young', 'caucasian', 'female2', (.98, .95, .92)), ('young', 'caucasian', 'male2', (.97, .95, .93)))}
+
+
+def frames(H, name, color, round_):
+    part = Part(name, 'glasses')
+    glasses(H, part, color, round_)
+    part.rigid_from, part.hairs = 0, 0
+    return part
+
+
+def save_marks(H, skin, eyes):
+    """One picture for everybody: where a full beard, a moustache and close-cropped hair darken the skin."""
+    line = np.array([(0, 88), (40, 98), (55, 125), (70, 160), (95, 178), (180, 180)], float)       # generous: the photo decides
+    d = H.vs - H.c
+    d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    down = np.degrees(np.arccos(d[:, 2].clip(-1, 1)))
+    edge = np.interp(np.abs(np.degrees(np.arctan2(d[:, 0], -d[:, 1]))), line[:, 0], line[:, 1])
+    crown = smooth((edge - down + 2) / 7) * H.mask
+    out = [skin.raster(k, 3.0)[..., 0] for k in (beard_mask(H, 1, .9), beard_mask(H, 0, 1), crown)]
+    # The real hairline comes from the photographs of two people with close-cropped black hair.
+    cheeks = skin.raster((np.abs(H.vs[:, 0]) < H.size * .25) * (np.abs(H.vs[:, 2] - eyes['l'][2] + H.size * .15) < H.size * .1) * H.mask * 1.0)[..., 0] > .9
+    hair = 0
+    for sex in ('male', 'female'):
+        photo = Skin(f'skin_young_african_{sex}', (1, 1, 1)).image.mean(2)
+        face = np.median(photo[cheeks])
+        photo = cv2.GaussianBlur(photo.astype(np.float32), (0, 0), 2.2)
+        hair = np.maximum(hair, 1 - smooth((photo - face * .60) / (face * .34)))
+    out[2] = out[2] * hair
+    im = Image.fromarray((np.clip(np.stack(out, 2), 0, 1) * 255).round().astype(np.uint8))
+    im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(os.path.join(OUT, 'faces', 'marks.webp'), lossless=True, method=6)
+
+
 def build(key, spec):
     v = flatten_chest(base_shape(spec), .034 if spec['age'] == 'child' else .012)
     race = spec['race'] if isinstance(spec['race'], str) else 'caucasian'
@@ -775,26 +815,21 @@ def build(key, spec):
     brow, tone = spec['brow']
     parts.append(from_proxy('eyebrows_' + brow, 'Brows', 'brows', final, shapes, f'{low}_brows.webp'))
     cut_out('eyebrows_' + brow, f'{low}_brows.webp', tone, 512, .5, .75)
-    # The face part: scarf-free extras such as beards and glasses, in plain colours.
-    face = Part('Face', 'face')
     lips_z = b[LIPS > .0012][:, 2].mean()
-    if key == 'JABARI':
-        grow_beard(H, skin, face, beard_mask(H, 1, .9), (.010, .008, .007), 9000, .026, rng, .82)
-    if key == 'BABU':
-        grow_beard(H, skin, face, beard_mask(H, 0, 1), (.50, .49, .48), 2600, .050, rng, .55)
-        grow_beard(H, skin, face, beard_mask(H, 1, 0) * .9 * smooth((lips_z + H.size * .10 - b[:, 2]) / (H.size * .10)), (.46, .45, .44), 5200, .022, rng, .40)
+    if key in ('JABARI', 'BABU'):
+        beard = Part('Beard', 'beard')
+        if key == 'JABARI':
+            grow_beard(H, beard, beard_mask(H, 1, .9), (.010, .008, .007), 9000, .026, rng)
+        else:
+            grow_beard(H, beard, beard_mask(H, 0, 1), (.50, .49, .48), 2600, .050, rng)
+            grow_beard(H, beard, beard_mask(H, 1, 0) * .9 * smooth((lips_z + H.size * .10 - b[:, 2]) / (H.size * .10)), (.46, .45, .44), 5200, .022, rng)
+        follow(beard, b, shapes)
+        parts.append(beard)
     if key == 'MARCO':
         skin.mix(skin.raster(beard_mask(H, 1, .9), 5), (.30, .20, .15), .22)
-    if face.v:
-        follow(face, b, shapes)
+        save_marks(H, skin, eyes)
     if 'glasses' in spec:
-        start = face.rigid_from = len(face.v)
-        face.hairs = len(face.colors)       # the first colours belong to a beard
-        glasses(H, face, *spec['glasses'])
-        rest = len(face.v) - start
-        old = getattr(face, 'moves', {})
-        face.moves = {n: np.vstack([old.get(n, np.zeros((0, 3))), np.zeros((rest, 3))]) for n in shapes}
-    parts.append(face)
+        parts.append(frames(H, 'Glasses', *spec['glasses']))
     # Hair
     if key == 'AMINA':
         hair = Part('Hair', 'hair')
@@ -840,6 +875,14 @@ def build(key, spec):
         style, tone = spec['hair']
         parts.append(from_proxy('hair_' + style, 'Hair', 'hair', final, shapes, f'{low}_hair.webp'))
         cut_out('hair_' + style, f'{low}_hair.webp', tone, 1024, 1.7 if sum(tone) < .4 else 1.2)
+    for name, (home, style, tone) in STYLES.items():          # more hairstyles, for Create a Person
+        if home == key:
+            parts.append(from_proxy('hair_' + style, name, 'style', final, shapes, f'hair_{name.lower()}.webp'))
+            cut_out('hair_' + style, f'hair_{name.lower()}.webp', tone, 1024, 1.7 if sum(tone) < .4 else 1.2)
+    if key == 'MARCO':
+        for name, args in FRAMES.items():
+            parts.append(frames(H, name, *args))
+            parts[-1].kind = 'style'
     parts.append(from_proxy('teeth_teeth_base', 'Teeth', 'mouth', final, shapes, 'teeth.webp'))
     parts.append(from_proxy('tongue_tongue01', 'Tongue', 'mouth', final, shapes, 'tongue.webp'))
     skin.save(f'{low}_skin.webp')
@@ -849,7 +892,7 @@ def build(key, spec):
 
 def main(only=None):
     store, meta = {}, {'bones': ORDER, 'parents': [RIG[b].get('parent') or '' for b in ORDER],
-                       'rolls': [RIG[b].get('roll', 0) for b in ORDER], 'cast': {}}
+                       'rolls': [RIG[b].get('roll', 0) for b in ORDER], 'cast': {}, 'styles': {}, 'skins': []}
     f = FACES['body']
     store['faces'] = np.array([i for q in f for i in q], np.uint16)
     store['head'] = np.nonzero(HEAD)[0].astype(np.uint16)
@@ -876,7 +919,7 @@ def main(only=None):
         store[key + '/bones'] = q([[*a, *b] for a, b in (c['places'][n] for n in ORDER)])
         store['uv'] = np.round(c['uv'] * 65535).astype(np.uint16)
         info = dict(label=spec['label'], info=spec['info'], skin=np.median(c['colors'], 0).round(3).tolist(), outfit=spec['outfit'], scale=scale(c['verts']),
-                    age=spec['age'], sex=spec['sex'], eye=spec['eye'], shapes=list(c['shapes']), parts=[], head=float(c['head_size'] / spec['height']))
+                    age=spec['age'], sex=spec['sex'], eye=spec['eye'], roots=dict([(spec['race'], 1.0)] if isinstance(spec['race'], str) else spec['race']), shapes=list(c['shapes']), parts=[], head=float(c['head_size'] / spec['height']))
         for n, d in c['shapes'].items():
             d = d[:N_BODY]
             idx = np.nonzero(np.abs(d).max(1) > 5e-5)[0]
@@ -886,8 +929,13 @@ def main(only=None):
             t = f'{key}/{p.name}'
             store[t + '/v'], store[t + '/f'] = pack(v), np.array([a for q_ in p.f for a in q_], np.uint16 if len(v) < 65536 else np.uint32)
             store[t + '/n'], store[t + '/m'] = np.array([len(q_) for q_ in p.f], np.uint8), np.array(p.m, np.uint8)
-            info['parts'].append(dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v), image=getattr(p, 'image', ''), proxy=getattr(p, 'proxy', ''), count=len(v),
-                                      rigid=getattr(p, 'rigid_from', len(v)), hairs=getattr(p, 'hairs', len(p.colors))))
+            entry = dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v), image=getattr(p, 'image', ''), proxy=getattr(p, 'proxy', ''), count=len(v),
+                         rigid=getattr(p, 'rigid_from', len(v)), hairs=getattr(p, 'hairs', len(p.colors)))
+            if p.kind == 'style':
+                entry['kind'] = 'glasses' if p.name in FRAMES else 'hair'
+                meta['styles'][p.name] = dict(entry, home=key)
+            else:
+                info['parts'].append(entry)
             if hasattr(p, 'uv'):
                 store[t + '/uv'] = np.round(np.clip(np.asarray(p.uv), 0, 1) * 65535).astype(np.uint16)
             if getattr(p, 'moves', None):
@@ -895,6 +943,12 @@ def main(only=None):
                     store[f'{t}/s/{n}'] = np.round(p.moves.get(n, np.zeros_like(v)) * 200000).astype(np.int16)
         meta['cast'][key] = info
         print(key, len(c['verts']), {p.name: len(p.v) for p in c['parts']})
+    best = np.array(ORDER)[W[:N_BODY].argmax(1)]
+    for name, (photo, gain) in SKINS.items():
+        skin = Skin(photo, gain, 1.0, .9)
+        store[f'skin/{name}'] = np.round(np.clip(skin.body_colors(ORDER, best), 0, 1) * 255).astype(np.uint8)
+        skin.save(f'skin_{name}.webp')
+        meta['skins'].append(name)
     store['meta'] = np.frombuffer(json.dumps(meta).encode(), np.uint8)
     path = os.path.join(OUT, 'characters.npz')
     np.savez_compressed(path, **store)

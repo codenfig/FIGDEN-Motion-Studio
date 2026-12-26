@@ -7,10 +7,11 @@ It was released under CC0 1.0 Universal (public domain dedication) in September 
 Data Collection AB, Joel Palmius and Jonas Hauquier. CC0 allows commercial use, changes and
 resale without asking and without credit: https://creativecommons.org/publicdomain/zero/1.0/
 
-Four hairstyles come from MakeHuman community packs, also released under CC0 1.0:
-- Marco and Kenji: culturalibre
-- Lena: Margaret Toigo
-- Bibi: RehmanPolanski (adapted from a MakeHuman hairstyle)
+Some hairstyles come from MakeHuman community packs, also released under CC0 1.0:
+- culturalibre: Quiff, Swept Back, Long and Straight
+- Margaret Toigo: Straight Bob, Bob with Fringe, Angled Bob
+- RehmanPolanski: Bun (adapted from a MakeHuman hairstyle)
+- Elvaerwyn: Side Braid
 
 The files were taken from the npm package `ara3d-data` 1.4.0, whose `assets/LICENSE.txt` states these terms.
 
