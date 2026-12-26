@@ -95,7 +95,7 @@ def auto_map(rig):
 def get_map(rig):
     """Automatic map with the user's manual corrections on top."""
     found = auto_map(rig)
-    for item in getattr(rig, 'figden_bones', ()):
+    for item in getattr(rig, 'figden_easy_bones', ()):
         if item.bone and item.name in SLOTS and item.bone in rig.data.bones:
             found[item.name] = item.bone
     return found

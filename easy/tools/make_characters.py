@@ -1,4 +1,4 @@
-"""Builds figden_motion_studio/characters.npz: an original cast of cartoon characters.
+"""Builds figden_studio_easy/characters.npz: an original cast of cartoon characters.
 
 Shapes start from the MakeHuman/MPFB base mesh and targets, which are CC0. Proportions,
 faces, hair and accessories are sculpted here in code. Run with the bpy module:
@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 DATA = os.environ['MPFB_DATA']
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_motion_studio')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_studio_easy')
 smooth = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 
 # -- Source data -----------------------------------------------------------------------

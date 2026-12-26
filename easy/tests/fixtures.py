@@ -8,9 +8,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def fresh():
-    import figden_motion_studio as f
+    import figden_studio_easy as f
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if not hasattr(bpy.types.Scene, 'figden_settings'):
+    if not hasattr(bpy.types.Scene, 'figden_easy_settings'):
         f.register()
     return f
 

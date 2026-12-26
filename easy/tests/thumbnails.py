@@ -1,9 +1,9 @@
 """Render the wardrobe pictures: python tests/thumbnails.py [first:last]"""
 from render import *
 a, b = map(int, (sys.argv[1] if len(sys.argv) > 1 else '0:999').split(':'))
-folder = os.path.join(os.path.dirname(__file__), '..', 'figden_motion_studio', 'thumbnails')
+folder = os.path.join(os.path.dirname(__file__), '..', 'figden_studio_easy', 'thumbnails')
 os.makedirs(folder, exist_ok=True)
-from figden_motion_studio import styles
+from figden_studio_easy import styles
 for sex in ('male', 'female'):
     f = fresh(); ob, c = human(True, sex); rig = mpfb_rig('standard/rig.default', ob, c, 'weights.default')
     cam = setup(128, 128); sc = bpy.context.scene

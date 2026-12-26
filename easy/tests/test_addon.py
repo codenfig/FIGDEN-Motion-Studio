@@ -5,8 +5,8 @@ from fixtures import *
 
 RIGS = ('standard/rig.default', 'standard/rig.game_engine', 'standard/rig.cmu_mb',
         'standard/rig.mixamo', 'standard/rig.mixamo_unity', 'rigify/rig.human')
-ops = lambda: bpy.ops.figden
-S = lambda: bpy.context.scene.figden_settings
+ops = lambda: bpy.ops.figden_easy
+S = lambda: bpy.context.scene.figden_easy_settings
 
 
 def start(rig='standard/rig.game_engine', weights=None):
@@ -247,9 +247,9 @@ def test_manual_mapping_and_messages():
     except RuntimeError as e: assert 'hand.L' in str(e)
     else: raise AssertionError
     ops().edit_mapping()
-    r.figden_bones['hand.L'].bone = 'mystery'
+    r.figden_easy_bones['hand.L'].bone = 'mystery'
     assert ops().apply_motion() == {'FINISHED'}
-    ops().reset_mapping(); assert not r.figden_bones
+    ops().reset_mapping(); assert not r.figden_easy_bones
     f = fresh()
     for op in ('apply_motion', 'sequence_add', 'create_rig', 'quick_animate', 'wear_outfit', 'wear', 'refit', 'do_motion', 'fit_clothing', 'import_clothing',
                'add_character', 'set_face', 'auto_blink',
@@ -321,7 +321,7 @@ def check_worn(f, r, start, head):
 
 
 def test_catalogue():
-    from figden_motion_studio import styles
+    from figden_studio_easy import styles
     assert len(styles.STYLES) >= 40
     folder = os.path.join(os.path.dirname(styles.__file__), 'thumbnails')
     for w in 'MW':
@@ -336,7 +336,7 @@ def test_catalogue():
 def test_every_style_on_men_and_women():
     """Each one is well formed, sits on its own body part, and survives a fast dance."""
     import numpy as np
-    from figden_motion_studio import styles
+    from figden_studio_easy import styles
     for sex, who, kind in (('male', 'M', 'game_engine'), ('female', 'W', 'default')):
         f, ob, r = bare_rig(kind, sex); W = f.wardrobe
         pick(f, 'AFRO_DANCE', cycles=1, travel=False, bpm=120); ops().apply_motion()
@@ -364,7 +364,7 @@ def test_outfits_layer_cleanly():
     import numpy as np
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
-    from figden_motion_studio import styles
+    from figden_studio_easy import styles
     for sex, who in (('male', 'M'), ('female', 'W')):
         f, ob, r = bare_rig('default', sex); W = f.wardrobe
         S().who = who
@@ -631,7 +631,7 @@ class FakeLayout:
         def call(*args, **kw):
             assert kw.get('icon', 'NONE') in self.icons, kw
             if name == 'template_icon': assert kw['icon_value'] > 0
-            if name == 'operator' and args[0].startswith('figden.'):
+            if name == 'operator' and args[0].startswith('figden_easy.'):
                 FakeLayout.seen.add(args[0])
                 op = getattr(ops(), args[0].split('.')[1]).get_rna_type()
                 return type('Props', (), {k: None for k in op.properties.keys()})()

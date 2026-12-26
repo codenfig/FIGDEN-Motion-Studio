@@ -1,8 +1,8 @@
 """Line-up of the cartoon cast: python tests/people.py out.png [face|full] KEYS"""
 from render import *
-import figden_motion_studio.cast as C
+import figden_studio_easy.cast as C
 out, mode, keys = sys.argv[1:4]
-f = fresh(); S = bpy.context.scene.figden_settings
+f = fresh(); S = bpy.context.scene.figden_easy_settings
 keys = list(C.meta()['cast']) if keys == 'ALL' else keys.split(',')
 cam = setup(300, 300 if mode == 'face' else 430); sc = bpy.context.scene; sc.cycles.samples = 24; sc.cycles.max_bounces = 3
 row = []

@@ -1,17 +1,17 @@
 """Portraits for the Characters panel, and a test sheet of expressions, hats and dancing."""
 from render import *
-import figden_motion_studio.cast as C
+import figden_studio_easy.cast as C
 mode = sys.argv[1]
-f = fresh(); sc = bpy.context.scene; S = sc.figden_settings; W = f.wardrobe
+f = fresh(); sc = bpy.context.scene; S = sc.figden_easy_settings; W = f.wardrobe
 cam = setup(160, 160) if mode == 'thumbs' else setup(300, 330)
 sc.cycles.samples = 64 if mode == 'thumbs' else 20; sc.cycles.max_bounces = 3
-folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_motion_studio', 'thumbnails')
+folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_studio_easy', 'thumbnails')
 if mode == 'thumbs':
     bpy.data.objects.remove(next(o for o in bpy.data.objects if o.name.startswith('Plane')))
     sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
     sc.world.node_tree.nodes['Background'].inputs[0].default_value = (.7, .72, .8, 1)
     for k, info in C.meta()['cast'].items():
-        S.physics = False; bpy.ops.figden.add_character(person=k); r = S.character; r.location.x = 0
+        S.physics = False; bpy.ops.figden_easy.add_character(person=k); r = S.character; r.location.x = 0
         f.motions.apply_motion(r, 'IDLE', 30); C.set_face(r, 'HAPPY'); sc.frame_set(5)
         b = f.rigging.detect_character(bpy.context, r)[0]; top = max(v.co.z for v in b.data.vertices); h = info['head'] * top
         cam.data.ortho_scale = h * 1.95; look(cam, (0, 0, top - h * .48), (1.1, -5, top - h * .2))
@@ -20,9 +20,9 @@ if mode == 'thumbs':
 else:
     row = []
     def go(k, wear=(), face=None, motion='IDLE', frame=8, close=True):
-        S.physics = not close; bpy.ops.figden.add_character(person=k); r = S.character; r.location.x = 0; bpy.context.view_layer.update()
-        for w in wear: bpy.ops.figden.wear(style=w)
-        S.click = 'PLAY'; bpy.ops.figden.do_motion(motion=motion)
+        S.physics = not close; bpy.ops.figden_easy.add_character(person=k); r = S.character; r.location.x = 0; bpy.context.view_layer.update()
+        for w in wear: bpy.ops.figden_easy.wear(style=w)
+        S.click = 'PLAY'; bpy.ops.figden_easy.do_motion(motion=motion)
         if face: C.set_face(r, face)
         for i in range(1, frame + 1): sc.frame_set(i)
         b = f.rigging.detect_character(bpy.context, r)[0]; top = max(v.co.z for v in b.data.vertices); h = C.meta()['cast'][k]['head'] * top

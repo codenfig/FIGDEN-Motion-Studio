@@ -5,12 +5,12 @@ if __name__ == '__main__':
     out, kind, sets, key = sys.argv[1:5]
     rows = []
     for outfit in sets.split(','):
-        f = fresh(); S = bpy.context.scene.figden_settings
+        f = fresh(); S = bpy.context.scene.figden_easy_settings
         ob, c = human(True)
-        if kind == 'auto': bpy.ops.figden.create_rig(); rig = S.character
+        if kind == 'auto': bpy.ops.figden_easy.create_rig(); rig = S.character
         else: rig = S.character = mpfb_rig('standard/rig.' + kind, ob, c, 'weights.' + kind)
         m = f.motions.LIBRARY[key]; S.category = m.category; S.motion = key; S.cycles = 2
-        bpy.ops.figden.apply_motion()
+        bpy.ops.figden_easy.apply_motion()
         t = time.time()
         b = f.wardrobe.Body(bpy.context, ob, rig)
         for g in outfit.split('+'):
