@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 11, 0),
+    'version': (1, 12, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -26,7 +26,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
 from bpy.types import Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Euler, Vector
-from . import (rigmap, limbs, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
+from . import (rigmap, ages, limbs, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
                styles, wardrobe, cast, scenery, library)
 
 
@@ -678,6 +678,22 @@ class FIGDENPRO_OT_face_part(Base, Operator):
         return f'{self.part} chosen'
 
 
+class FIGDENPRO_OT_set_age(Base, Operator):
+    """The same person at this age: body, face, skin and hair. Clothes and motion are fitted again"""
+    bl_idname = 'figden_pro.set_age'
+    bl_label = 'Set Age'
+
+    years: IntProperty(options={'SKIP_SAVE'}, default=25)
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        rig.figden_pro_person.years = self.years
+        refit_all(context, s, rig)
+        move_again(context, s, rig)
+        shaping.tidy(context, rig)
+        return f'{self.years} years old'
+
+
 class FIGDENPRO_OT_look_at_face(Base, Operator):
     """Move the view close to the face and show skin, hair and make-up as they are"""
     bl_idname = 'figden_pro.look_at_face'
@@ -686,7 +702,7 @@ class FIGDENPRO_OT_look_at_face(Base, Operator):
     def run(self, context, s):
         rig = need_person(context, s)
         body = shaping.members(rig)[1]
-        size = cast.meta()['cast'][rig['figden_character']]['head'] * max(v.co.z for v in body.data.vertices) * rig.matrix_world.to_scale().z
+        size = rig['figden_head'] * max(v.co.z for v in body.data.vertices) * rig.matrix_world.to_scale().z
         head = rig.pose.bones['head']
         view = getattr(context.space_data, 'region_3d', None)
         if view is None:
@@ -1282,6 +1298,11 @@ class FIGDENPRO_PT_person(Tab, Panel):
             row.operator('figden_pro.surprise', text='New Face', icon='FILE_REFRESH').only = ''
             row.operator('figden_pro.look_at_face', text='', icon='ZOOM_IN')
             row.operator('figden_pro.reset_person', text='', icon='LOOP_BACK')
+            box = col.box().column(align=True)
+            box.prop(p, 'years', slider=True)
+            grid = box.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
+            for name, years in ages.PRESETS:
+                grid.operator('figden_pro.set_age', text=name).years = years
             row = col.row(align=True)
             row.prop(p, 'number')
             row.operator('figden_pro.use_number', text='', icon='CHECKMARK')
@@ -1290,7 +1311,7 @@ class FIGDENPRO_PT_person(Tab, Panel):
             grid = col.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
             for tab in PERSON_TABS:
                 grid.prop_enum(s, 'person_tab', tab[0])
-            child = cast.meta()['cast'][rig['figden_character']]['age'] == 'child'
+            child = p.years < 15
             ready = shaping.LOOKS if s.person_tab == 'MAKEUP' else limbs.SHAPES if s.person_tab == 'LIMBS' else shaping.PARTS.get(s.person_tab, ())
             if ready:
                 grid = col.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
@@ -1329,7 +1350,7 @@ class FIGDENPRO_PT_person(Tab, Panel):
                     sub.prop(p, item['id'], slider=True)
             title = next(tab[1] for tab in PERSON_TABS if tab[0] == s.person_tab)
             col.operator('figden_pro.surprise', text=f'Change Only {title}', icon='FILE_REFRESH').only = s.person_tab
-            if s.person_tab in ('BODY', 'LIMBS'):
+            if s.person_tab in ('BODY', 'LIMBS') or ages.chosen(rig):
                 col.operator('figden_pro.fit_again', icon='MOD_CLOTH')
             row = col.row(align=True)
             row.prop(s, 'person_name', text='')
@@ -1621,7 +1642,7 @@ CLASSES = (FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIG
            FIGDENPRO_OT_refit, FIGDENPRO_OT_fit_own, FIGDENPRO_OT_import_clothes,
            FIGDENPRO_OT_take_off, FIGDENPRO_OT_bake, FIGDENPRO_OT_character, FIGDENPRO_OT_add_pack, FIGDENPRO_OT_credit, FIGDENPRO_OT_scenery, FIGDENPRO_OT_my_character,
            FIGDENPRO_OT_remove_pack, FIGDENPRO_OT_face,
-           FIGDENPRO_OT_blink, FIGDENPRO_OT_surprise, FIGDENPRO_OT_use_number, FIGDENPRO_OT_face_part, FIGDENPRO_OT_look_at_face, FIGDENPRO_OT_random_person,
+           FIGDENPRO_OT_blink, FIGDENPRO_OT_surprise, FIGDENPRO_OT_use_number, FIGDENPRO_OT_face_part, FIGDENPRO_OT_set_age, FIGDENPRO_OT_look_at_face, FIGDENPRO_OT_random_person,
            FIGDENPRO_OT_reset_person, FIGDENPRO_OT_fit_again,
            FIGDENPRO_OT_save_person, FIGDENPRO_OT_my_person, FIGDENPRO_OT_forget_person,
            FIGDENPRO_OT_edit_map, FIGDENPRO_OT_reset_map, FIGDENPRO_OT_motion, FIGDENPRO_OT_seq_add,

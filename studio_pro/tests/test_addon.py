@@ -931,6 +931,45 @@ def test_limbs():
     t = time.perf_counter(); p.finger_thick = .4; assert time.perf_counter() - t < .6
 
 
+def test_ages():
+    """The same person from 2 to 95, in any order, with everything that hangs on the body, and back without a trace."""
+    import numpy as np
+    for who in ('MARCO', 'BIBI', 'KITO'):
+        f = fresh(); H, G = f.shaping, f.ages; ops().add_character(person=who); r = S().character; p = r.figden_pro_person
+        body = H.members(r)[1]; co = lambda o: np.array([v.co for v in o.data.vertices])
+        first = {o.name: co(o) for o in r.children if o.get('figden_piece') or o.get('figden_body')}
+        bones = lambda: np.array([[*b.head_local, *b.tail_local] for b in r.data.bones]); start_ = bones()
+        keys = body.data.shape_keys.key_blocks; k0 = np.array([v.co for v in keys['Blink'].data])
+        assert p.years == G.natural(who) and not G.chosen(r)
+        ops().do_motion(motion='WALK')
+        tall = {}
+        for years in (3, 60, 15, 95, 8, 25, 2, 40):
+            assert ops().set_age(years=years) == {'FINISHED'} and p.years == years
+            c = co(body); tall[years] = np.ptp(c[:, 2]); assert np.isfinite(c).all() and abs(c[:, 2].min() - first[body.name][:, 2].min()) < .012, (who, years)
+            head = r.data.bones['head']; assert head.head_local.z < c[:, 2].max() < head.head_local.z + .36
+            assert abs(r.data.bones['calf_l'].tail_local.z - r.data.bones['foot_l'].head_local.z) < 1e-4
+            for o, i in H.members(r)[2]:
+                q = co(o); assert np.abs(q[:, 2].mean() - c[:, 2].max()) < .35, (who, years, i['name'])
+            for g in f.wardrobe.garments(r): assert np.isfinite(co(g)).all()
+            assert len(f.wardrobe.garments(r)) and r.animation_data.action['figden_motion'] == 'WALK'
+        assert tall[2] < tall[8] < tall[15] < tall[25] and tall[95] < tall[25], tall
+        ops().set_age(years=70); skin = next(s.material for s in body.material_slots if getattr(H.color_source(s.material), 'type', '') == 'TEX_IMAGE')
+        assert skin.node_tree.nodes['FIGDEN Age Mix'].inputs[0].default_value > 0 and H.hair_of(r)[0][0] > .15
+        p.nose_width = .5; p.arm_length = .6; p.hair_style = 'BUZZ' if who != 'BIBI' else 'NIA'; p.years = 30; ops().fit_again()
+        saved = H.values(r); assert saved['years'] == 30
+        ops().surprise(only=''); assert p.years == 30
+        ops().reset_person(); assert not G.chosen(r)
+        assert np.abs(bones() - start_).max() < 1e-5
+        for o in [o for o in r.children if o.name in first and len(o.data.vertices) == len(first[o.name])]:
+            assert np.abs(co(o) - first[o.name]).max() < 3e-4, (who, o.name)
+        assert np.abs(np.array([v.co for v in keys['Blink'].data]) - k0).max() < 3e-4
+        H.set_values(r, saved); assert p.years == 30
+    f = fresh(); ops().add_character(person='JABARI'); r = S().character
+    assert any(i['kind'] == 'beard' for _, i in f.shaping.members(r)[2])
+    ops().set_age(years=10); assert not any(i['kind'] == 'beard' for _, i in f.shaping.members(r)[2])
+    ops().set_age(years=40); assert any(i['kind'] == 'beard' for _, i in f.shaping.members(r)[2])
+
+
 def test_faces_without_end():
     """Numbers are people: always the same one, never two alike; pieces fit whoever wears them."""
     import numpy as np

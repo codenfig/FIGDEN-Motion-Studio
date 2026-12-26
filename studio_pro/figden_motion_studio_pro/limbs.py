@@ -8,7 +8,7 @@ import json
 import numpy as np
 import bpy
 from mathutils import Vector
-from . import cast
+from . import ages, cast
 
 STATE = 'figden_limbs'          # on the rig: the proportions that all its meshes and bones have now
 # id: (label, group, how much a full slider changes it)
@@ -51,9 +51,34 @@ def rest(key):
     return _CACHE[key]
 
 
-def stretches(key, want):
+def aged(key, years):
+    """Skeleton and skin at the chosen age, before any stretching."""
+    r = rest(key)
+    if not years:
+        return r
+    d = ages.total(key, years, 'bones')
+    return dict(r, head=r['head'] + d[:, :3], tail=r['tail'] + d[:, 3:], skin=r['skin'] + ages.total(key, years, 'body'))
+
+
+def carry(rig, before, after):
+    """Clothes roughly follow a body that grows or shrinks, until they are fitted again."""
+    key, names = rig['figden_character'], cast.meta()['bones']
+    a, b = aged(key, before), aged(key, after)
+    size = np.linalg.norm(b['tail'] - b['head'], axis=1) / np.linalg.norm(a['tail'] - a['head'], axis=1)
+    whole = np.ptp(b['skin'][:, 2]) / np.ptp(a['skin'][:, 2])
+    size = np.sqrt(size * whole)
+    off = b['head'] - a['head'] * size[:, None]
+    for obj in [o for o in rig.children if o.type == 'MESH' and not o.get('figden_body') and not o.get('figden_piece')]:
+        w = weights_of(obj, names)
+        if w is not None:
+            for points in points_of(obj.data):
+                points.foreach_set('co', (read(points) * (w @ size)[:, None] + w @ off).astype(np.float32).ravel())
+            obj.data.update()
+
+
+def stretches(key, want, years=0):
     """(names, 3x3 matrices, offsets, heads, tails): a point p of bone i goes to matrix[i] @ p + offset[i]."""
-    m, r = cast.meta(), rest(key)
+    m, r = cast.meta(), aged(key, years)
     names, head, tail = m['bones'], r['head'], r['tail']
     size = {k: SLIDERS[k][2] ** want.get(k, 0) for k in SLIDERS}
     at = {n: i for i, n in enumerate(names)}
@@ -181,8 +206,9 @@ def convert(rig, new):
     if old == new:
         return False
     key = rig['figden_character']
-    names, A0, t0, _, _ = stretches(key, old)
-    _, A1, t1, _, _ = stretches(key, new)
+    years = rig.get(ages.SHAPED, 0)
+    names, A0, t0, _, _ = stretches(key, old, years)
+    _, A1, t1, _, _ = stretches(key, new, years)
     same = np.abs(A0 - A1).max((1, 2)) + np.abs(t0 - t1).max(1) < 1e-7
     more = new.get('claws', 0) - old.get('claws', 0)
     for obj in [o for o in rig.children if o.type == 'MESH']:
@@ -204,7 +230,7 @@ def convert(rig, new):
 
 def set_bones(rig):
     """Give the skeleton the proportions that the meshes have. The pose and the animation stay."""
-    names, _, _, heads, tails = stretches(rig['figden_character'], json.loads(rig.get(STATE, '{}')))
+    names, _, _, heads, tails = stretches(rig['figden_character'], json.loads(rig.get(STATE, '{}')), rig.get(ages.SHAPED, 0))
     bones = rig.data.bones
     if all((bones[n].head_local - Vector(h)).length < 1e-6 and (bones[n].tail_local - Vector(t)).length < 1e-6
            for n, h, t in zip(names, heads, tails) if n in bones):

@@ -4,13 +4,13 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio_pro-1.11.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio_pro-1.12.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
 3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.11.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.10, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.12.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.11, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 
@@ -43,6 +43,7 @@ To use your own character instead, select it and click the eyedropper in **Chara
 - **Live Cloth** calculates physics while playing. It is much slower, and has to play from the first frame.
 - **Create a Person** makes new people without end. **Add a New Person** adds a man, woman or child nobody has seen before; **New Face** turns the chosen character into someone new. Every person has a **Face Number**: the same character, number, Heritage and Variety always give the same person. **Change Only ...** renews one tab and keeps the rest.
 - **Choose parts of the face**: the Face, Eyes, Nose, Mouth and Ears tabs have ready-made shapes, for example a button nose, almond eyes or full lips. One click changes that part and nothing else; the sliders below fine-tune it. **Make-Up** has 11 looks, plus lipstick, eye shadow, blush, eyeliner, freckles and a beauty spot with your own colours. The magnifying glass moves the view to the face and turns on Material Preview, which is needed to see skin and make-up.
+- **Age** (top of Create a Person) shows the same person at any age from 2 to 95: height, build, face, wrinkles and hair colour. The buttons Toddler to Old also fit the clothes and the motion again; after moving the slider, click **Fit Clothes and Motion**.
 - **Limbs** changes hands, fingers, thumbs, feet, toes, arms, legs, neck and head size, and grows claws, with 16 sliders and 15 ready-made shapes such as Long Fingers, Cartoon or Giant. The skeleton changes too, so all motions keep working. After moving a slider, click **Fit Clothes and Motion**.
 - By hand there are 61 face sliders, 4 for the body plus height, a mix of African, Asian and European features, masculine and feminine, 25 skins with a skin tone slider, 21 hairstyles, 4 beards, 5 pairs of glasses, and hair and eye colours. After changing the body by hand, click **Fit Clothes and Motion**. **Save** keeps a person, with clothes, for all your projects.
 - **Keep Hands Out of Body** (Motion Settings) lets hands and arms rest on the body and clothes instead of sinking in. The body is measured when you click a motion, so click it again after changing clothes. Cloth that swings, imported motion and hand-made poses are not corrected.

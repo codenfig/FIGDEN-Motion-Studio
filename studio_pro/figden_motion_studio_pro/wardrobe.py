@@ -330,14 +330,32 @@ class Cloth:
     def face_out(self):
         """Point every face away from the body. Outer layers rely on this."""
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
-        score = 0
-        for f in list(self.bm.faces)[::3]:
+        # That can leave whole areas the wrong way round. Where the answer is clear, compare with the body...
+        turn, sure = set(), set()
+        for f in self.bm.faces:
             if any(v[self.stiff] for v in f.verts):
                 continue
             hit, n, _, _ = self.body.soft_tree.find_nearest(f.calc_center_median())
-            score += n.dot(f.normal) if hit is not None else 0
-        if score < 0:
-            bmesh.ops.reverse_faces(self.bm, faces=self.bm.faces)
+            d = n.dot(f.normal) if hit is not None else 0
+            if abs(d) > .4:
+                sure.add(f)
+                if d < 0:
+                    turn.add(f)
+        # ...and let the others, such as armpits and collars, agree with their neighbours.
+        edge = list(sure)
+        while edge:
+            new = []
+            for f in edge:
+                for loop in f.loops:
+                    other = loop.link_loop_radial_next
+                    g = other.face
+                    if g not in sure and len(loop.edge.link_faces) == 2:
+                        sure.add(g)
+                        new.append(g)
+                        if (other.vert is loop.vert) != (f in turn):       # neighbours run along an edge in opposite directions
+                            turn.add(g)
+            edge = new
+        bmesh.ops.reverse_faces(self.bm, faces=list(turn))
 
     def weld(self, dist):
         """Clearing the skin can squash points together, and edges with no length make

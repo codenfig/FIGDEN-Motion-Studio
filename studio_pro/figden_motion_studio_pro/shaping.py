@@ -10,7 +10,7 @@ import numpy as np
 from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty, IntProperty
 from bpy.types import PropertyGroup
 from mathutils.kdtree import KDTree
-from . import cast, limbs
+from . import ages, cast, limbs
 from .library import folder
 
 PATH = os.path.join(os.path.dirname(__file__), 'shapes.npz')
@@ -271,10 +271,16 @@ def heritage(rig):
 def reshape(rig):
     """Face and body sliders work on the natural proportions; limbs are stretched again afterwards."""
     have, new = json.loads(rig.get(limbs.STATE, '{}')), limbs.wanted(rig)
-    if not have and not new:
+    old, years = rig.get(ages.SHAPED, 0), ages.chosen(rig)
+    if not have and not new and old == years:
         return reshape_flesh(rig)
     limbs.convert(rig, {})
     done = reshape_flesh(rig)
+    if done and old != years:
+        limbs.carry(rig, old, years)
+        rig[ages.SHAPED] = years
+        key = rig['figden_character']
+        rig['figden_head'] = cast.meta()['cast'][key]['head'] * ages.measure(key, years, 0) * ages.measure(key, 0, 1) / ages.measure(key, years, 1)
     limbs.convert(rig, new)
     limbs.set_bones(rig)
     return done
@@ -285,18 +291,30 @@ def reshape_flesh(rig):
     key, body, parts = members(rig)
     if body is None or len(body.data.vertices) != 13380:
         return False
-    want = {s['id']: round(getattr(rig.figden_pro_person, s['id']), 5) for s in sliders()} | heritage(rig)
+    want = {s['id']: round(getattr(rig.figden_pro_person, s['id']), 5) for s in sliders()} | heritage(rig) | {'years': ages.chosen(rig)}
     note = json.dumps({k: v for k, v in want.items() if v})
 
     def step(mesh):
         have = json.loads(mesh.get(DONE, '{}'))
-        change = {k: difference(k, have.get(k, 0), v) for k, v in want.items()}
-        return {k: v for k, v in change.items() if v}
-    change = step(body.data)
+        change = {k: difference(k, have.get(k, 0), v) for k, v in want.items() if k != 'years'}
+        return {k: v for k, v in change.items() if v}, (have.get('years', 0), want['years'])
+
+    def grow(mesh, part, years):
+        """The same person at another age. Expressions keep their proportion to the size of the head."""
+        a, b = years
+        if a == b:
+            return 0
+        k = ages.measure(key, b, 0) / ages.measure(key, a, 0)
+        if mesh.shape_keys:
+            first = coords(mesh.vertices)
+            for block in mesh.shape_keys.key_blocks[1:]:
+                block.data.foreach_set('co', (first + (coords(block.data) - first) * k).astype(np.float32).ravel())
+        return ages.total(key, b, part) - ages.total(key, a, part)
+    change, years = step(body.data)
     before = after = None
-    if change:
+    if change or years[0] != years[1]:
         before = coords(body.data.vertices)
-        d = body_change(key, change)
+        d = body_change(key, change) + grow(body.data, 'body', years)
         after = before + d
         push(body.data, d)
         body.data[DONE] = note
@@ -305,11 +323,13 @@ def reshape_flesh(rig):
         if len(mesh.vertices) < 3 or (len(mesh.vertices) != info['count'] and 'figden_cut' not in obj):
             continue                     # edited by hand: leave it alone
         if info.get('proxy') and info['kind'] != 'hair':
-            own = step(mesh)
-            if own:
-                push(mesh, proxy_change(key, len(mesh.vertices), info['proxy'], own))
+            own, span = step(mesh)
+            if own or span[0] != span[1]:
+                push(mesh, proxy_change(key, len(mesh.vertices), info['proxy'], own) + grow(mesh, info['name'], span))
                 mesh[DONE] = note
-        elif change:
+        elif after is not None:
+            if mesh.shape_keys and years[0] != years[1]:
+                grow(mesh, 'body', years)
             d = moved(obj['figden_home'], info, before, after)
             push(mesh, d[:len(mesh.vertices)])
     return True
@@ -340,6 +360,11 @@ def discard(obj):
             bpy.data.materials.remove(m)
 
 
+def beard_of(rig):
+    """Boys have no beard."""
+    return 'NONE' if 0 < ages.chosen(rig) < 17 else rig.figden_pro_person.beard
+
+
 def exchange(rig):
     with limbs.natural(rig):
         return exchange_pieces(rig)
@@ -351,7 +376,7 @@ def exchange_pieces(rig):
     if body is None or len(body.data.vertices) != 13380:
         return False
     worn = json.loads(rig.get('figden_slots', '{}'))
-    want = {'hair': p.hair_style, 'beard': p.beard, 'glasses': p.glasses}
+    want = {'hair': p.hair_style, 'beard': beard_of(rig), 'glasses': p.glasses}
     changed = [s for s, v in want.items() if worn.get(s, 'ORIGINAL') != v]
     if not changed:
         return False
@@ -426,7 +451,8 @@ def set_tone(mat, tone):
         return
     gamma, tint = mixer(mat, 'FIGDEN Tone', 'ShaderNodeGamma'), mixer(mat, 'FIGDEN Tint', 'ShaderNodeMixRGB')
     links = mat.node_tree.links
-    links.new(source.outputs['Color'], gamma.inputs['Color'])
+    aged = mat.node_tree.nodes.get('FIGDEN Age Mix')
+    links.new(aged.outputs[0] if aged else source.outputs['Color'], gamma.inputs['Color'])
     links.new(gamma.outputs['Color'], tint.inputs[1])
     links.new(tint.outputs[0], socket)
     tint.blend_type = 'MULTIPLY'
@@ -553,7 +579,13 @@ def hair_of(rig):
     """(chosen colour or None, colour to use where there is no original)."""
     p = rig.figden_pro_person
     color = None if p.hair == 'ORIGINAL' else tuple(p.hair_color) if p.hair == 'CUSTOM' else HAIR[p.hair][1]
-    return color, color or HAIR[NATURAL.get(rig['figden_character'], 'BLACK')][1]
+    first, years = HAIR[NATURAL.get(rig['figden_character'], 'BLACK')][1], ages.chosen(rig)
+    if years and p.hair not in ('SILVER', 'WHITE'):
+        young = color or (HAIR['BLACK'][1] if NATURAL.get(rig['figden_character']) == 'SILVER' else first)
+        k = ages.grey(years)
+        if k or color or young != first:
+            color = tuple(a + (b - a) * k for a, b in zip(young, HAIR['WHITE' if years > 78 else 'SILVER'][1]))
+    return color, color or first
 
 
 def paint_marks(mat, full, moustache, crown, color):
@@ -589,29 +621,42 @@ def paint_marks(mat, full, moustache, crown, color):
 
 
 def set_photo(rig, body, name):
-    """Use another person's skin: the photograph on the head and matching colours on the body."""
+    """The skin: a photograph on the head and matching colours on the body. With a chosen age it is blended
+    from photographs of two ages, both in this person's complexion."""
     key = rig['figden_character']
     name = key if name == 'ORIGINAL' else name
-    if body.data.get('figden_photo', key) == name:
+    first, second, share = ages.skins(key, ages.chosen(rig), name, PHOTOS)
+    note = name if first == second == name else f'{name}: {first} {second} {share}'
+    if body.data.get('figden_photo', key) == note:
         return
-    person = name in cast.meta()['cast']
+    file = lambda n: cast.picture(f'{n.lower()}_skin.webp' if n in cast.meta()['cast'] else f'skin_{n}.webp')
+    gain = [ages.match(n, name) for n in (first, second)]
     for slot in body.material_slots:
         node = color_source(slot.material) if slot.material else None
         if node and node.type == 'TEX_IMAGE':
-            node.image = cast.picture(f'{name.lower()}_skin.webp' if person else f'skin_{name}.webp')
-    with np.load(cast.PATH, allow_pickle=False) as z:
-        tint = z[f'{name}/tint' if person else f'skin/{name}'].astype(np.float32) / 255
+            node.image = file(first)
+            if note != name or slot.material.node_tree.nodes.get('FIGDEN Age Mix'):
+                other, mix = mixer(slot.material, 'FIGDEN Age Photo', 'ShaderNodeTexImage'), mixer(slot.material, 'FIGDEN Age Mix', 'ShaderNodeMixRGB')
+                other.image, mix.inputs[0].default_value = file(second), share
+                links = slot.material.node_tree.links
+                for i, (photo, g) in enumerate(zip((node, other), gain)):
+                    tint = mixer(slot.material, f'FIGDEN Age Tint {i}', 'ShaderNodeMixRGB')
+                    tint.blend_type, tint.inputs[0].default_value, tint.inputs[2].default_value = 'MULTIPLY', 1, (*(float(c) for c in g), 1)
+                    links.new(photo.outputs['Color'], tint.inputs[1])
+                    links.new(tint.outputs[0], mix.inputs[i + 1])
+    tint = ages.tone(first) ** 2.2 * gain[0] * (1 - share) + ages.tone(second) ** 2.2 * gain[1] * share
     attr = body.data.color_attributes.get('Skin')
     if attr and len(attr.data) == len(tint):
-        attr.data.foreach_set('color', np.column_stack([tint ** 2.2, np.ones(len(tint))]).astype(np.float32).ravel())
-    body.data['figden_photo'] = name
+        attr.data.foreach_set('color', np.column_stack([tint, np.ones(len(tint))]).astype(np.float32).ravel())
+    body.data['figden_photo'] = note
 
 
 def recolor(rig):
     p = rig.figden_pro_person
     key, body, parts = members(rig)
     color, natural = hair_of(rig)
-    beard = p.beard if p.beard != 'ORIGINAL' else key
+    beard = beard_of(rig)
+    beard = key if beard == 'ORIGINAL' else beard
     if body:
         set_photo(rig, body, p.photo)
         for slot in body.material_slots:
@@ -659,6 +704,20 @@ def on_limb(self, context):
         limbs.apply(self.id_data)
 
 
+def get_years(self):
+    return ages.chosen(self.id_data) or (ages.natural(self.id_data['figden_character']) if self.id_data.get('figden_character') else 25)
+
+
+def set_years(self, value):
+    rig = self.id_data
+    if supported(rig) and value != ages.chosen(rig):
+        rig[ages.YEARS] = int(value)
+        if not QUIET[0]:
+            reshape(rig)
+            exchange(rig)
+            recolor(rig)
+
+
 def on_color(self, context):
     if not QUIET[0] and supported(self.id_data):
         recolor(self.id_data)
@@ -688,6 +747,8 @@ def on_height(self, context):
 
 
 class FIGDENPRO_Person(PropertyGroup):
+    years: IntProperty(name='Age', description='Years. The same person as a child, an adult or in old age', min=ages.LOWEST, max=ages.HIGHEST,
+                       subtype='FACTOR', get=get_years, set=set_years)
     skin: FloatProperty(name='Skin Tone', description='Lighter to the left, darker to the right',
                         min=-1, max=1, subtype='FACTOR', update=on_color)
     photo: EnumProperty(name='Skin', description='Whose skin: the photograph and its colours',
@@ -745,7 +806,7 @@ def values(rig):
     p = rig.figden_pro_person
     out = {k: round(getattr(p, k), 4) for k in (*(s['id'] for s in sliders()), *NUMBERS) if abs(getattr(p, k)) > 1e-4}
     out.update({k: getattr(p, k) for k in CHOICES})
-    out.update(height=round(p.height, 4), number=p.number)
+    out.update(height=round(p.height, 4), number=p.number, years=ages.chosen(rig))
     out.update({k: [round(c, 4) for c in getattr(p, k)] for k in COLORS})
     return out
 
@@ -760,6 +821,7 @@ def set_values(rig, new):
         for k, items in CHOICES.items():
             v = new.get(k, 'ORIGINAL')
             setattr(p, k, v if any(v == i[0] for i in items) else 'ORIGINAL')
+        rig[ages.YEARS] = int(new.get('years', 0))
         p.height, p.number = float(new.get('height', 1)), int(new.get('number', 0))
         for k, first in COLORS.items():
             setattr(p, k, new.get(k, first))
@@ -887,7 +949,7 @@ def surprise(rig, number=None, roots='SAME', variety=1.0, only=None):
     """A new person. only: change just one tab and keep the rest."""
     if number is None:
         number = int(np.random.default_rng().integers(1, 2 ** 31 - 1))
-    new = invent(rig['figden_character'], number, roots, variety)
+    new = {**invent(rig['figden_character'], number, roots, variety), 'years': ages.chosen(rig)}
     if only == 'MAKEUP':
         rng = np.random.default_rng(number)
         new.update(LOOKS[str(rng.choice([k for k in LOOKS if k != 'None']))])
