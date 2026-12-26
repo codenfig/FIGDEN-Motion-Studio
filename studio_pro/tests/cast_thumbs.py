@@ -4,7 +4,7 @@ import figden_motion_studio_pro.cast as C
 mode = sys.argv[1]
 f = fresh(); sc = bpy.context.scene; S = sc.figden_pro_settings; W = f.wardrobe
 cam = setup(160, 160) if mode == 'thumbs' else setup(300, 330)
-sc.cycles.samples = 64 if mode == 'thumbs' else 20; sc.cycles.max_bounces = 3
+sc.cycles.samples = 64 if mode == 'thumbs' else 20; sc.cycles.max_bounces = 3; sc.cycles.transparent_max_bounces = 16; sc.cycles.use_denoising = True
 folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_motion_studio_pro', 'thumbnails')
 if mode == 'thumbs':
     bpy.data.objects.remove(next(o for o in bpy.data.objects if o.name.startswith('Plane')))
@@ -14,7 +14,7 @@ if mode == 'thumbs':
         S.physics = False; bpy.ops.figden_pro.add_character(person=k); r = S.character; r.location.x = 0
         f.motions.apply_motion(r, 'IDLE', 30); C.set_face(r, 'HAPPY'); sc.frame_set(5)
         b = f.rigging.detect_character(bpy.context, r)[0]; top = max(v.co.z for v in b.data.vertices); h = info['head'] * top
-        cam.data.ortho_scale = h * 1.95; look(cam, (0, 0, top - h * .48), (1.1, -5, top - h * .2))
+        cam.data.ortho_scale = h * 1.72; look(cam, (0, 0, top - h * .50), (1.1, -5, top - h * .2))
         sc.render.filepath = os.path.join(folder, f'CAST_{k}.png'); bpy.ops.render.render(write_still=True)
         for o in list(r.children_recursive) + [r]: bpy.data.objects.remove(o)
 else:

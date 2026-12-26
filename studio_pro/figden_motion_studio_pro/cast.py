@@ -1,6 +1,7 @@
-"""Ready-made rigged cartoon characters. Shapes are made by tools/make_characters.py.
+"""Ready-made rigged characters with realistic faces, made by tools/make_characters.py.
 
-Built on the MakeHuman base mesh, released by its authors as CC0 (public domain).
+Built on MakeHuman's base mesh, skins, eyes and hair, released by their authors as CC0
+(public domain). See CREDITS.md.
 """
 import json
 import os
@@ -12,6 +13,7 @@ PATH = os.path.join(os.path.dirname(__file__), 'characters.npz')
 PART = 'figden_part'        # hair, eyes and so on: belongs to a character, is not clothing
 _META = {}
 UNDERWEAR = (.10, .11, .13)
+HAIR_TONE = (.03, .022, .018)
 
 
 def meta():
@@ -30,23 +32,50 @@ def new_mesh(name, verts, flat, sizes):
     return mesh
 
 
-def material(name, color, rough=.5, attribute=None):
+def picture(name):
+    """A picture from the faces folder. It is stored in the .blend, so the file travels complete."""
+    path = os.path.join(os.path.dirname(__file__), 'faces', name)
+    image = next((i for i in bpy.data.images if i.get('figden_face') == name and i.has_data), None)
+    if image is None:
+        image = bpy.data.images.load(path, check_existing=False)
+        image.name = 'FIGDEN ' + name
+        image['figden_face'] = name
+        image.pack()
+    return image
+
+
+def material(name, color, rough=.5, attribute=None, image=None, skin=False, clear=False):
+    """attribute: colours painted on the mesh. image: a picture. clear: the picture has holes."""
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, 1)
     if mat.node_tree is None:
         mat.use_nodes = True
-    bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-    if bsdf:
-        bsdf.inputs['Base Color'].default_value = (*color, 1)
-        bsdf.inputs['Roughness'].default_value = rough
-        if attribute:
-            node = mat.node_tree.nodes.new('ShaderNodeAttribute')
-            node.attribute_name = attribute
-            mat.node_tree.links.new(node.outputs['Color'], bsdf.inputs['Base Color'])
-            if 'Subsurface Weight' in bsdf.inputs:
-                bsdf.inputs['Subsurface Weight'].default_value = .12
-                bsdf.inputs['Subsurface Radius'].default_value = (.02, .008, .004)
-                bsdf.inputs['Subsurface Scale'].default_value = .5
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None:
+        return mat
+    bsdf.inputs['Base Color'].default_value = (*color, 1)
+    bsdf.inputs['Roughness'].default_value = rough
+    if attribute:
+        node = nodes.new('ShaderNodeAttribute')
+        node.attribute_name = attribute
+        node.location = (-300, 200)
+        links.new(node.outputs['Color'], bsdf.inputs['Base Color'])
+    if image:
+        node = nodes.new('ShaderNodeTexImage')
+        node.image = picture(image)
+        node.location = (-320, 260)
+        links.new(node.outputs['Color'], bsdf.inputs['Base Color'])
+        nodes.active = node
+        if clear and rough > .2:
+            if 'Specular IOR Level' in bsdf.inputs:
+                bsdf.inputs['Specular IOR Level'].default_value = .3
+        if clear:
+            links.new(node.outputs['Alpha'], bsdf.inputs['Alpha'])
+    if skin and 'Subsurface Weight' in bsdf.inputs:
+        bsdf.inputs['Subsurface Weight'].default_value = .10
+        bsdf.inputs['Subsurface Radius'].default_value = (.010, .004, .002)
+        bsdf.inputs['Subsurface Scale'].default_value = .5
     return mat
 
 
@@ -98,17 +127,16 @@ def create(context, key):
         groups = [body.vertex_groups.new(name=n) for n in names]
         for i, b, w in zip(z['wi'].tolist(), z['wb'].tolist(), z['ww'].tolist()):
             groups[b].add([i], w / 255, 'REPLACE')
-        skin, tint = np.array(info['skin']), z[key + '/tint'].astype(float) / 255
-        lips = np.clip(skin * [1.05, .50, .50] + [.07, .0, .01], 0, 1)
-        blush = np.clip(skin * [1.15, .72, .70] + [.05, 0, 0], 0, 1)
-        color = skin + (blush - skin) * tint[:, 1:2] * .75
-        color = color + (lips - color) * tint[:, 0:1]
-        color = color + (np.array([.09, .012, .015]) - color) * tint[:, 2:3]     # inside the mouth
+        skin = info['skin']
+        color = (z[key + '/tint'].astype(np.float32) / 255) ** 2.2
         attr = mesh.color_attributes.new('Skin', 'FLOAT_COLOR', 'POINT')
         attr.data.foreach_set('color', np.column_stack([color, np.ones(len(color))]).astype(np.float32).ravel())
-        mesh.materials.append(material(label + ' Skin', skin, .48, 'Skin'))
+        plain = tuple(c ** 2.2 for c in skin)
+        mesh.materials.append(material(label + ' Skin', plain, .58, 'Skin', skin=True))
         mesh.materials.append(material(label + ' Underwear', UNDERWEAR, .8))
+        mesh.materials.append(material(label + ' Face', plain, .54, image=key.lower() + '_skin.webp', skin=True))
         paint_underwear(z, names, mesh)
+        paint_face(z, mesh)
         add_shapes(body, info['shapes'], len(verts), lambda n: (
             z[f'{key}/s/{n}/i'].astype(int), z[f'{key}/s/{n}/d'].astype(np.float32) / 200000))
         attach(body, rig)
@@ -120,9 +148,16 @@ def create(context, key):
                 continue
             pv = z[t + '/v'].astype(np.float32) / part['scale']
             pm = new_mesh(f"{label} {part['name']}", pv, z[t + '/f'], z[t + '/n'])
-            rough = {'eyes': .08, 'hair': .42}.get(part['kind'], .5)
+            rough = {'eyes': .12, 'hair': .48}.get(part['kind'], .5)
             for i, c in enumerate(part['colors']):
-                pm.materials.append(material(f"{label} {part['name']} {i + 1}", c, rough))
+                image = part.get('image') or None
+                look = HAIR_TONE if part['kind'] == 'hair' and image else c
+                pm.materials.append(material(f"{label} {part['name']} {i + 1}", look, rough,
+                                             image=image, clear=bool(image) and part['kind'] != 'mouth'))
+            if t + '/uv' in z.files:
+                layer = pm.uv_layers.new(name='UVMap')
+                uv = z[t + '/uv'].astype(np.float32) / 65535
+                layer.data.foreach_set('uv', uv.ravel())
             pm.polygons.foreach_set('material_index', z[t + '/m'].astype(np.int32))
             obj = bpy.data.objects.new(pm.name, pm)
             collection.objects.link(obj)
@@ -195,6 +230,23 @@ def paint_underwear(z, names, mesh):
           | (np.char.startswith(best, 'thigh') & (height > cut)))
     slots = [int(all(on[i] for i in p.vertices)) for p in mesh.polygons]
     mesh.polygons.foreach_set('material_index', slots)
+
+
+def paint_face(z, mesh):
+    """The head shows a photograph; the rest of the skin has plain painted colours."""
+    head = z['head'].astype(int)
+    slots = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get('material_index', slots)
+    slots[head] = 2
+    mesh.polygons.foreach_set('material_index', slots)
+    starts = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get('loop_start', starts)
+    sizes = z['sizes'].astype(int)[head]
+    loops = np.concatenate([np.arange(s, s + n) for s, n in zip(starts[head], sizes)])
+    uv = np.full((len(mesh.loops), 2), .5, np.float32)
+    uv[loops] = z['uv'].astype(np.float32) / 65535
+    uv[loops, 1] = 1 - uv[loops, 1]
+    mesh.uv_layers.new(name='Face').data.foreach_set('uv', uv.ravel())
 
 
 def add_shapes(obj, names, count, read):

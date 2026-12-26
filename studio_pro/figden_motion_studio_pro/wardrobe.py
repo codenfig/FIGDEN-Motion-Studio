@@ -4,6 +4,7 @@ Tops, trousers and beanies are cut from a copy of the body surface, eased outwar
 smoothed, so they fit any shape and inherit its skin weights. Skirts and shoes are
 lofted around the body. All geometry is worked out in body space (see rigmap.body_axes).
 """
+import math
 import os
 from collections import OrderedDict
 import bmesh
@@ -1303,8 +1304,7 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
                     if v.co.z > base:
                         v.co.z = base + (v.co.z - base) * cut['tall']
         cl.weld(4 * mm)
-        for f in cl.bm.faces:
-            f.material_index = int(style.trim and any(v.is_boundary for v in f.verts))
+        trim_edges(cl.bm, 13 * mm if style.trim else 0)
         if cut.get('collar') or cut.get('brim'):
             collar(cl, m, cut.get('collar') or cut['brim'])
         cl.face_out()
@@ -1349,6 +1349,41 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
     obj['figden_color'], obj['figden_fabric'], obj['figden_physics'] = main, cloth, physics
     hide_skin(body, obj, hide)
     return obj
+
+
+def trim_edges(bm, width):
+    """Colour an even band along every cut edge. Faces are divided exactly at the band's rim."""
+    for f in bm.faces:
+        f.material_index = 0
+    edge = [e for e in bm.edges if e.is_boundary]
+    if not width or not edge:
+        return
+    points = []
+    for e in edge:
+        a, b = (v.co.copy() for v in e.verts)
+        n = max(2, math.ceil((b - a).length / (width * .12)))
+        points += [a.lerp(b, i / n) for i in range(n)]
+    tree = KDTree(len(points))
+    for i, q in enumerate(points):
+        tree.insert(q, i)
+    tree.balance()
+    far = {v: 0.0 if v.is_boundary else tree.find(v.co)[2] for v in bm.verts}
+    for e in list(bm.edges):
+        a, b = e.verts
+        if (far[a] - width) * (far[b] - width) < 0:
+            k = (width - far[a]) / (far[b] - far[a])
+            if min(k, 1 - k) * e.calc_length() > width * .14:      # no slivers: they upset the cloth
+                v = bmesh.utils.edge_split(e, a, k)[1]
+                far[v] = width
+            else:
+                far[a if k < .5 else b] = width
+    for f in list(bm.faces):
+        rim = [v for v in f.verts if far[v] == width]
+        if len(rim) == 2 and not any(rim[0] in e.verts and rim[1] in e.verts for e in f.edges):
+            bmesh.utils.face_split(f, rim[0], rim[1])
+    for f in bm.faces:
+        f.material_index = int(sum(min(far[v], width * 2) for v in f.verts) / len(f.verts) < width * .999)
+    bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if far[v] == width], dist=width * .11)
 
 
 def make_profile(body, cl, style, room):

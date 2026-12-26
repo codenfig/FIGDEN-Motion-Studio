@@ -8,7 +8,7 @@ for sex in ('male', 'female'):
     f = fresh(); ob, c = human(True, sex); rig = mpfb_rig('standard/rig.default', ob, c, 'weights.default')
     cam = setup(128, 128); sc = bpy.context.scene
     bpy.data.objects.remove(next(o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('Plane')))
-    sc.render.film_transparent = True; sc.cycles.samples = 48; sc.render.image_settings.color_mode = 'RGBA'
+    sc.render.film_transparent = True; sc.cycles.samples = 24; sc.cycles.use_denoising = True; sc.render.image_settings.color_mode = 'RGBA'
     sc.world.node_tree.nodes['Background'].inputs[0].default_value = (.75, .78, .85, 1)
     W = f.wardrobe; body = W.Body(bpy.context, ob, rig); ob.hide_render = True
     for i, (k, s) in enumerate(styles.STYLES.items()):

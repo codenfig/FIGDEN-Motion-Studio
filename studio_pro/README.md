@@ -4,13 +4,13 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio_pro-1.7.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio_pro-1.8.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
 3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.7.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove versions 1.0 to 1.6 of this add-on (FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.8.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.7, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 
@@ -25,7 +25,7 @@ To use your own character instead, select it and click the eyedropper in **Chara
 | Panel | Features |
 | --- | --- |
 | Character | Choose any character, auto-rig a mesh, correct bone recognition |
-| Characters | 12 rigged cartoon people with 6 faces, automatic blinking and a talking mouth |
+| Characters | 12 rigged people with realistic photographic faces, real hair, 6 expressions, automatic blinking and a talking mouth |
 | My Characters | Add a character pack you own: the ZIP as downloaded, or an FBX, GLB, OBJ or BLEND file |
 | Animate | 60 one-click motions: walking, dance, hip-hop, gestures, emotions, action |
 | Ready-Made Scenes | 11 complete scenes, or type your own: `walk 4, wave, dance 10 seconds, bow` |
@@ -99,7 +99,7 @@ def nod_slowly(u, A):           # u = time in cycles, A = intensity
 | File | Purpose |
 | --- | --- |
 | `__init__.py` | Settings, operators, panels |
-| `cast.py`, `characters.npz` | Cartoon characters and faces |
+| `cast.py`, `characters.npz`, `faces/` | Characters, face pictures and expressions |
 | `styles.py`, `wardrobe.py` | Clothes catalogue, tailoring and cloth physics |
 | `motions.py`, `moves.py`, `solver.py` | Motions and how they reach any skeleton |
 | `quick.py`, `sequence.py` | Scenes from words, sequencing |
@@ -120,4 +120,4 @@ python tools/make_characters.py
 
 ## Credits
 
-The characters start from the MakeHuman base mesh and shape targets, released as CC0 by the MakeHuman team. Proportions, faces, hair, clothes and motions are original to this project.
+The characters are built from MakeHuman's base mesh, shape targets, photographic skins, eyes, lashes and hair, all released as CC0 (public domain) by their authors; `CREDITS.md` lists them. Each person's features, colouring, beard, curls, headscarf and glasses, and all clothes and motions, are made in this project. No downloaded character pack is included.

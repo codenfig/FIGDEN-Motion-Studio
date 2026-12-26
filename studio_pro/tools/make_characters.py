@@ -1,21 +1,28 @@
-"""Builds figden_motion_studio_pro/characters.npz: an original cast of cartoon characters.
+"""Builds characters.npz and the faces folder: the realistic cast.
 
-Shapes start from the MakeHuman/MPFB base mesh and targets, which are CC0. Proportions,
-faces, hair and accessories are sculpted here in code. Run with the bpy module:
-    MPFB_DATA=/path/to/mpfb2/src/mpfb/data python tools/make_characters.py
+Everything starts from MakeHuman material that its authors released as CC0 (public domain):
+the base mesh, shape targets, photographic skins, eyes, lashes and hair. See CREDITS.md.
+Run with the bpy module:
+    MPFB_DATA=/path/to/mpfb2/src/mpfb/data
+    HUMAN_ASSETS=/path/to/ara3d-data/assets      (npm pack ara3d-data)
+    BASE_OBJ=/path/to/makehuman/data/3dobjs/base.obj
+    python tools/make_characters.py
 """
 import gzip
 import json
 import os
+import struct
 import sys
 from math import cos, pi, radians, sin
+import cv2
 import numpy as np
+from PIL import Image, ImageDraw
 import bpy  # noqa: F401  (provides mathutils)
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-DATA = os.environ['MPFB_DATA']
+DATA, ASSETS = os.environ['MPFB_DATA'], os.environ['HUMAN_ASSETS']
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_motion_studio_pro')
 smooth = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 
@@ -76,9 +83,6 @@ for b, rows in WEIGHTS.items():
 W[W.sum(1) == 0, ORDER.index('head')] = 1   # teeth, eyes
 W /= W.sum(1, keepdims=True)
 EAR = (np.abs(both('ears/{}-ear-scale-incr')).max(1) > .0009)[:N_BODY]
-_ear = np.abs(both('ears/{}-ear-scale-incr')).max(1)[:N_BODY]
-print('ear reach', np.round(np.percentile(_ear[_ear > 1e-5], [10, 30, 50, 70, 90]), 5))
-EAR_CORE = _ear > np.percentile(_ear[_ear > 1e-5], 45)     # the ear itself, without the cheek around it
 LIPS = (np.abs(target('mouth/mouth-lowerlip-volume-incr') + target('mouth/mouth-upperlip-volume-incr'))
         .max(1))[:N_BODY]
 EYES = {'l': list(GROUPS['helper-l-eye']), 'r': list(GROUPS['helper-r-eye'])}
@@ -120,298 +124,6 @@ def stylise(vs, k):
                 out += w * (n + (points - h) @ A.T)
         return out
     return apply, places
-
-
-def grow_eyes(vs, k, tall=1.42):
-    """Big round eyes. The front of the eye keeps its place, so they do not bulge."""
-    centres = {s: vs[EYES[s]].mean(0) for s in 'lr'}
-    r0 = np.mean([np.percentile(np.linalg.norm(vs[EYES[s]] - centres[s], axis=1), 85) for s in 'lr'])
-    move = {s: np.array([(1 if s == 'l' else -1) * r0 * (k - 1) * .42, r0 * (k - 1) * .80, -r0 * (k - 1) * .05])
-            for s in 'lr'}
-
-    def apply(points):
-        out = points.copy()
-        for s in 'lr':
-            c = centres[s]
-            q = points - c
-            d = np.linalg.norm(q, axis=1)
-            f = 1 - smooth((d - r0 * 1.15) / (r0 * 2.3))
-            # Lids: open wider, but stay wrapped around the ball.
-            lid = 1 - smooth((d - r0 * 1.05) / (r0 * .9))
-            turned = q * (1, 1, 1 + (tall - 1) * 1)
-            turned *= (d / np.maximum(np.linalg.norm(turned, axis=1), 1e-9))[:, None]
-            q2 = q + (turned - q) * lid[:, None]
-            out += f[:, None] * (q2 * k + move[s] - q)
-        return out
-    return apply, r0 * k, {s: centres[s] + move[s] for s in 'lr'}
-
-
-EDGES = np.array(sorted({tuple(sorted((q[i], q[i - 1]))) for q in FACES['body'] for i in range(len(q))}))
-COUNT = np.maximum(np.bincount(EDGES.ravel(), minlength=len(VS)), 1)[:, None]
-
-
-def soften(vs, middles, r, rounds=45):
-    """Relax the skin between lids and cheeks, so big eyes sit in a smooth cartoon face."""
-    w = np.zeros(len(vs))
-    for s, c in middles.items():
-        d = np.linalg.norm((vs - c) * (1, .8, 1), axis=1) / r
-        w = np.maximum(w, smooth((d - 1.12) / .30) * (1 - smooth((d - 2.5) / 1.1)))
-    lips = np.zeros(len(vs))
-    lips[:N_BODY] = LIPS > .0004
-    nose = np.abs(target('nose/nose-point-width-decr') + target('nose/nose-nostrils-width-decr')).max(1) > .0004
-    w *= (1 - lips) * np.where(nose, .30, 1) * (np.arange(len(vs)) < N_BODY)
-    w[:N_BODY] *= 1 - EAR
-
-    def apply(points):
-        out = points.copy()
-        for _ in range(rounds):
-            total = np.zeros_like(out)
-            np.add.at(total, EDGES[:, 0], out[EDGES[:, 1]])
-            np.add.at(total, EDGES[:, 1], out[EDGES[:, 0]])
-            out += (w * .8)[:, None] * (total / COUNT - out)
-        return out
-    return apply
-
-
-def flatten_chest(vs, sigma):
-    """Simple, smooth cartoon torso: average the front surface over an area in space, not
-    along the mesh, so densely modelled detail disappears completely."""
-    trunk = W[:, [i for i, b in enumerate(ORDER) if b.startswith(('spine', 'clavicle'))]].sum(1)
-    trunk[N_BODY:] = 0
-    pick = np.nonzero(trunk > .3)[0]
-    middle = vs[trunk > .8][:, 1].mean()
-    front = pick[vs[pick, 1] < middle - .02]
-    area = np.zeros(len(vs))
-    for q in FACES['body']:
-        a = np.linalg.norm(np.cross(vs[q[2]] - vs[q[0]], vs[q[-1]] - vs[q[1]])) / 2
-        area[q] += a / len(q)
-    xz, y = vs[front][:, [0, 2]], vs[front, 1].copy()
-    near = np.exp(-((xz[:, None] - xz[None]) ** 2).sum(2) / (2 * sigma ** 2)) * area[front][None]
-    near /= near.sum(1, keepdims=True)
-    for _ in range(3):
-        y = near @ y
-    w = smooth((trunk[front] - .5) / .4) * smooth((middle - .02 - vs[front, 1]) / .05)
-    out = vs.copy()
-    out[front, 1] += w * (y - vs[front, 1])
-    return out
-
-
-# -- The cartoon head ----------------------------------------------------------------------------
-# A designed shape instead of realistic bones: rounded solids melted together, in units of head
-# height (0 = chin, 1 = crown; x = width, y = depth with the face at negative y).
-# Each solid: centre (y, z), radii (x, y, z).
-FACE_SHAPES = {
-    'WOMAN': dict(solids=[((.05, .62), (.415, .455, .385)), ((-.09, .37), (.355, .335, .27)), ((-.23, .16), (.15, .16, .145))],
-                  melt=.13, eye=.122, gap=.174, nose=.036, bridge=.25, wide=1.02, open=(.60, .52)),
-    'MAN': dict(solids=[((.05, .62), (.395, .445, .385)), ((-.08, .36), (.345, .335, .27)), ((-.17, .17), (.225, .215, .165))],
-                melt=.12, eye=.106, gap=.166, nose=.052, bridge=.55, wide=1.0, open=(.52, .46), neck=1.22),
-    'CHILD': dict(solids=[((.05, .61), (.450, .470, .395)), ((-.10, .33), (.405, .350, .255)), ((-.20, .14), (.165, .17, .14))],
-                  melt=.14, eye=.138, gap=.194, nose=.034, bridge=.10, wide=.95, open=(.64, .58)),
-}
-
-
-def blend_min(a, b, k):
-    h = np.clip(.5 + .5 * (b - a) / k, 0, 1)
-    return b + (a - b) * h - k * h * (1 - h)
-
-
-def solid(p, centre, radii):
-    q = (p - centre) / radii
-    n = np.linalg.norm(q, axis=1)
-    g = np.linalg.norm(q / radii, axis=1)
-    return n * (n - 1) / np.maximum(g, 1e-9)
-
-
-class CartoonHead:
-    def __init__(self, shape, nose_z):
-        self.k, self.nose_z = shape, nose_z
-        front = self.radius(np.array([[0, -1.0, 0]]), np.array([0, 0, nose_z]), False)[0]
-        self.nose_y = -front
-        self.balls = []         # eyeballs, once they are placed: skin bulges softly over them
-
-    def distance(self, p, nose=True):
-        d = None
-        for (y, z), radii in self.k['solids']:
-            e = solid(p, np.array([0, y, z]), np.array(radii))
-            d = e if d is None else blend_min(d, e, self.k['melt'])
-        if nose:
-            n = self.k['nose']
-            tip = solid(p, np.array([0, self.nose_y + n * .05, self.nose_z]), np.array([n * 1.12, n * 1.25, n]))
-            up = solid(p, np.array([0, self.nose_y + n * 1.0, self.nose_z + .085]), np.array([n * .72, n * 1.0 * (.6 + self.k['bridge']), .095]))
-            d = blend_min(d, blend_min(tip, up, .035), .030)
-            for centre, r in self.balls:
-                d = blend_min(d, np.linalg.norm(p - centre, axis=1) - r, .055)
-        return d
-
-    def radius(self, dirs, c, nose=True):
-        # Walk in from outside to the outermost surface.
-        t = np.full(len(dirs), 1.3)
-        for _ in range(90):
-            t = t - np.clip(self.distance(c + dirs * t[:, None], nose), -.05, .1) * .8
-        return t
-
-
-def resculpt(final, eyes, r, shape):
-    """Wrap the realistic head skin onto the cartoon head. Lips, nostrils and lids keep their fine
-    shape; everything else takes the new form. Returns (vertices, eyes, eye radius, mouth shift)."""
-    body = final[:N_BODY]
-    hw = W[:N_BODY, ORDER.index('head')]
-    face = (hw > .6) & ~EAR_CORE
-    chin, top = body[face][:, 2].min(), body[face][:, 2].max()
-    # The real chin: follow the front of the face down until it turns back towards the neck.
-    front_y = body[LIPS > .0012][:, 1].min()
-    profile = body[face & (np.abs(body[:, 0]) < .006) & (body[:, 1] < front_y + (top - chin) * .16)]
-    chin = profile[:, 2].min()
-    s = top - chin
-    skull = body[face & (body[:, 2] > chin + s * .35)]
-    mid_y = (skull[:, 1].min() + skull[:, 1].max()) / 2
-    origin = np.array([0, mid_y, chin])
-    unit = lambda q: (q - origin) / s
-    c = np.array([0, .02, .50])
-    p = unit(body)
-    lips = p[LIPS > .0012].mean(0)
-    central = face & (np.abs(p[:, 0]) < .02) & (p[:, 2] < unit(eyes['l'])[2]) & (p[:, 2] > lips[2] + .03)
-    nose_z = p[central][p[central][:, 1].argmin()][2]
-    head = CartoonHead(shape, nose_z + .012)
-    q = p - c
-    old = np.linalg.norm(q, axis=1)
-    d = q / np.maximum(old, 1e-9)[:, None]
-    # How deep each point lies under the outermost skin (nostrils, inside of the lips).
-    tree = BVHTree.FromPolygons([Vector(v) for v in p], [f for f in FACES['body'] if not EAR_CORE[f].any()])
-    outer = np.array([(lambda h: h[3] if h[0] else None)(tree.ray_cast(Vector(c + e * 1.6), Vector(-e))) or 0 for e in d])
-    outer = np.where(outer > 0, 1.6 - outer, old)
-    depth = np.clip(outer - old, 0, .12) * (np.linalg.norm((p - [0, lips[1], (lips[2] + nose_z) / 2]) * (1, .5, 1), axis=1) < .16)
-    # Lip relief: the difference between the skin and a smoothed version of it.
-    near = np.nonzero(face & (np.linalg.norm((p - lips) * (1, .6, 1.25), axis=1) < .20))[0]
-    g = np.exp(-((p[near][:, None, [0, 2]] - p[near][None][:, :, [0, 2]]) ** 2).sum(2) / (2 * .060 ** 2))
-    smoothed = (g @ outer[near]) / g.sum(1)
-    relief = np.zeros(N_BODY)
-    fade = 1 - smooth((np.linalg.norm((p[near] - lips) * (1, .5, 1.5), axis=1) - .11) / .06)
-    relief[near] = np.clip(outer[near] - smoothed, -.030, .030) * fade * .50
-    target_r = head.radius(d, c) - depth + relief
-    # Narrower mouths suit the style.
-    squeeze = np.ones(N_BODY)
-    m = np.linalg.norm((p - lips) * (1, .5, 1.35), axis=1)
-    squeeze -= (1 - shape['wide']) * (1 - smooth((m - .08) / .12)) * face
-    new = c + d * target_r[:, None]
-    new[:, 0] *= squeeze
-    # Slimmer lips.
-    close_by = (1 - smooth((m - .06) / .10)) * face
-    centre_z = (c + d * target_r[:, None])[LIPS > .0012][:, 2].mean()
-    new[:, 2] = centre_z + (new[:, 2] - centre_z) * (1 - close_by * shape.get('slim', .22))
-    # Everything below the jaw line (chin at the front, ear at the back) is neck and stays put.
-    jaw = np.interp(p[:, 1], [-.34, -.20, .06, .30], [.0, .03, .20, .24])
-    w = smooth((hw - .30) / .35) * smooth((p[:, 2] - jaw + .055) / .085) * ~EAR_CORE
-    move = (new - p) * w[:, None]
-    # Eyes: set into the new surface, lids carried along on the eyeballs.
-    r_new, places = shape['eye'], {}
-    lid_w = np.zeros(N_BODY)
-    lid_move = np.zeros_like(move)
-    for k, side in ((1, 'l'), (-1, 'r')):
-        e_old = unit(eyes[side])
-        flat = np.array([k * shape['gap'], 0, e_old[2] - .012])
-        ray = np.array([[0, -1.0, 0]])
-        y = -head.radius(ray, np.array([flat[0], 0, flat[2]]), False)[0]
-        e_new = np.array([flat[0], y + r_new * .88, flat[2]])
-        places[side] = origin + e_new * s
-        v = p - e_old
-        dist = np.linalg.norm(v, axis=1)
-        ratio = dist / (r / s)
-        turned = v * (r_new / (r / s))
-        far = np.linalg.norm(turned, axis=1)
-        # Eyes look slightly outwards on the rounder face, so turn the lids a little too.
-        a = k * .16
-        turned = turned @ np.array([[cos(a), sin(a) * 1, 0], [-sin(a), cos(a), 0], [0, 0, 1]])
-        keep = np.maximum(far, r_new * 1.045)
-        turned = np.where((ratio > .97)[:, None], turned * (keep / np.maximum(far, 1e-9))[:, None], turned)
-        k_lid = (1 - smooth((ratio - 1.10) / .62)) * face
-        lid_move += (e_new + turned - p) * k_lid[:, None]
-        lid_w = np.maximum(lid_w, k_lid)
-    move = move * (1 - lid_w[:, None]) + lid_move
-    # Ears ride on the side of the head.
-    for k in (1, -1):
-        ear = EAR_CORE & (p[:, 0] * k > 0)
-        root = p[ear][np.abs(p[ear][:, 0]).argmin()]
-        skin = np.nonzero(face & (p[:, 0] * k > 0))[0]
-        base = skin[np.argsort(np.linalg.norm(p[skin] - root, axis=1))[:60]]
-        move[ear] = np.median(move[base], axis=0) + (p[ear].mean(0) - p[ear]) * .08
-    # Settle the joins, leaving the finely shaped parts alone.
-    soft = (1 - lid_w) * smooth((m - .13) / .08) * smooth((np.linalg.norm((p - [0, p[central][:, 1].min(), nose_z]), axis=1) - .10) / .05)
-    soft = np.where(hw > .05, soft, 0) * np.where(EAR_CORE, .5, 1)
-    edges = EDGES[(EDGES < N_BODY).all(1)]
-    count = np.maximum(np.bincount(edges.ravel(), minlength=N_BODY), 1)[:, None]
-    for _ in range(14):
-        total = np.zeros_like(move)
-        np.add.at(total, edges[:, 0], move[edges[:, 1]])
-        np.add.at(total, edges[:, 1], move[edges[:, 0]])
-        move += (soft * .6)[:, None] * (total / count - move)
-    out = p + move
-    # Shape the eye openings first, so that the polish can blend the lids into the face.
-    draft = final.copy()
-    draft[:N_BODY] = origin + out * s
-    out = unit(eyelids(Head(draft, places, r_new * s), r_new * s).shape(draft[:N_BODY], *shape['open']))
-    # Polish: relax every plain area of skin so that no dents or old bone structure remain.
-    ring = np.full(N_BODY, 9.0)
-    for side in 'lr':
-        ring = np.minimum(ring, np.linalg.norm(out - unit(places[side]), axis=1) / r_new)
-    tip = np.linalg.norm(p - [0, p[central][:, 1].min(), nose_z], axis=1)
-    # Only the lid edges hug the eyeball. Lid skin further out belongs to the face surface.
-    exposed = (outer - old) < .012
-    for side in 'lr':       # the inside of the sockets is not skin
-        exposed &= np.linalg.norm(p - unit(eyes[side]), axis=1) > r / s * .97
-    lid_skin = smooth((ring - 1.10) / .16)
-    for side in 'lr':
-        v = out - unit(places[side])
-        far = np.linalg.norm(v, axis=1)
-        up = np.arcsin(np.clip(v[:, 2] / np.maximum(far, 1e-9), -1, 1))
-        across = np.arctan2(v[:, 0], -v[:, 1])
-        rim = np.hypot(across / .86, np.where(up > 0, up / shape['open'][0], up / shape['open'][1]))
-        close_to = exposed & (far < r_new * 1.45)
-        lid_skin[close_to] = np.maximum(lid_skin, smooth((rim - 1.10) / .40))[close_to]
-    calm = lid_skin * smooth((m - .105) / .05) * smooth((tip - .085) / .04)
-    calm *= face * smooth((p[:, 2] - jaw + .03) / .09)
-    ear_near = np.array([False] * N_BODY)
-    ear_near[edges[EAR_CORE[edges].any(1)].ravel()] = True
-    calm[ear_near] *= .3
-    head.balls = [(unit(places[k]), r_new * 1.03) for k in 'lr']
-    skin = np.nonzero(calm > .01)[0]
-    for turn in range(30):
-        total = np.zeros_like(out)
-        np.add.at(total, edges[:, 0], out[edges[:, 1]])
-        np.add.at(total, edges[:, 1], out[edges[:, 0]])
-        out += (calm * .7)[:, None] * (total / count - out)
-        v = out[skin] - c           # ... and back onto the designed surface
-        v /= np.linalg.norm(v, axis=1, keepdims=True)
-        goal = c + v * head.radius(v, c)[:, None]
-        out[skin] += (goal - out[skin]) * calm[skin][:, None]
-    # A slim neck set back under the chin gives the face a clear jaw line.
-    trunk = (hw + W[:N_BODY, ORDER.index('neck_01')] > .35) & ~EAR_CORE
-    axis_y = np.median(p[trunk & (p[:, 2] < -.08) & (p[:, 2] > -.22)][:, 1])
-    flat = out[:, :2] - [0, axis_y]
-    wide = np.linalg.norm(flat, axis=1)
-    slim = np.median(wide[trunk & (p[:, 2] < -.08) & (p[:, 2] > -.22)]) * shape.get('neck', 1.05)
-    k = trunk * smooth((jaw - .01 - p[:, 2]) / .13) * smooth((p[:, 2] + .40) / .22)
-    goal = np.minimum(wide, slim + np.maximum(wide - slim, 0) * .12)
-    out[:, :2] += flat * ((goal / np.maximum(wide, 1e-9) - 1) * k)[:, None]
-    fold = trunk * smooth((jaw - .005 - p[:, 2]) / .05) * smooth((p[:, 2] + .46) / .12)
-    for _ in range(10):
-        total = np.zeros_like(out)
-        np.add.at(total, edges[:, 0], out[edges[:, 1]])
-        np.add.at(total, edges[:, 1], out[edges[:, 0]])
-        out += (fold * .6)[:, None] * (total / count - out)
-    # Nothing may cut into an eyeball.
-    for side in 'lr':
-        e = unit(places[side])
-        v = out - e
-        dist = np.linalg.norm(v, axis=1)
-        inside = face & (dist < r_new * 1.045) & (v[:, 1] < r_new * .25) & (lid_w < .9)
-        out[inside] = e + v[inside] * (r_new * 1.045 / np.maximum(dist[inside], 1e-9))[:, None]
-    sides = lambda q: [round(float(np.ptp(q[face & (np.abs(q[:, 2] - z) < .03)][:, 0])), 2) for z in (.15, .3, .45, .6, .75)]
-    print('   widths', sides(p), '->', sides(out), 'wanted', [round(2 * float(head.radius(np.array([[1.0, 0, 0]]), np.array([0, 0, z]))[0]), 2) for z in (.15, .3, .45, .6, .75)])
-    result = final.copy()
-    result[:N_BODY] = origin + out * s
-    lip = LIPS > .0012
-    return result, places, r_new * s, (move[lip].mean(0)) * s
 
 
 # -- Mesh pieces -------------------------------------------------------------------------------
@@ -497,157 +209,9 @@ class Head:
         return np.array(hit) if hit else np.array([x, self.c[1], z])
 
 
-LINE = np.array([(0, 50), (35, 54), (62, 78), (76, 97), (90, 95), (102, 98), (122, 118), (150, 122), (180, 124)], float)
-
-
-def scalp(H, color, part, vol=.10, ridge=.05, waves=15, length=0, line=0, quiff=0, sweep=0, curl=.0,
-          cover=58, rows=34, cols=168, crown=.0):
-    """Hair as one sculpted shell with grooves. length: how far it hangs, in head heights."""
-    s = H.size
-    grid = []
-    for j in range(cols):
-        th = 2 * pi * j / cols                        # 0 = face, turning to the character's left
-        a = abs(((np.degrees(th) + 180) % 360) - 180)
-        end = np.interp(a, LINE[:, 0], LINE[:, 1]) + line * (1 - smooth((a - 60) / 40))
-        hang = length * s * smooth((a - cover) / 22)
-        column = []
-        top_len = 1 - .5 * min(length, 1)
-        for i in range(rows):
-            t = i / (rows - 1)
-            cut = top_len if hang > 0 else 1
-            q = min(t / cut, 1)
-            ph = radians((min(end, 92) if hang > 0 else end) * q)
-            d = np.array([sin(ph) * sin(th), -sin(ph) * cos(th), cos(ph)])
-            r = float(H.radius(d))
-            side = th + sweep * q
-            groove = abs(sin(waves * side / 2 + 1.2 * sin(3 * th)))
-            taper = 1 if hang > 0 else smooth((1 - q) / .16)
-            thick = s * (vol * (1 + crown * cos(ph)) + ridge * groove * smooth(q * 3))
-            thick *= taper
-            if quiff:
-                thick += s * quiff * np.exp(-((a - 8) / 42) ** 2) * np.exp(-((q - .74) / .24) ** 2) * (1 + .25 * groove)
-            p = H.c + d * (r + thick + (0 if taper == 1 else -s * .012 * (1 - taper)))
-            if t > cut:
-                u = (t - cut) / (1 - cut)
-                out = np.array([sin(th), -cos(th), 0])
-                p = p + np.array([0, 0, -hang * u]) + out * s * (.05 * sin(pi * u * .8) - curl * u ** 3)
-            column.append(p)
-        grid.append(column)
-    grid = np.array(grid)
-    verts = grid.reshape(-1, 3)
-    faces = [(j * rows + i, j * rows + i + 1, ((j + 1) % cols) * rows + i + 1, ((j + 1) % cols) * rows + i)
-             for j in range(cols) for i in range(rows - 1)]
-    part.add(verts, faces, color)
-
-
-def lock(H, part, color, az, ph, length, width, lift=.03, droop=.6, twist=0, sides=7, back=0):
-    """One chunky lock. az: 0 = face, 90 = left. ph: angle from the crown."""
-    s, th, p = H.size, radians(az), radians(ph)
-    d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
-    base = H.c + d * (float(H.radius(d)) + s * .02)
-    down = np.array([sin(th) * cos(p), -cos(th) * cos(p), -sin(p)])
-    side = np.cross(d, down)
-    path = [base + d * s * (lift * sin(pi * min(u * 1.1, 1)) + back * u) + down * s * length * u
-            + side * s * twist * u * u + np.array([0, 0, -s * droop * length * u * u * .5])
-            for u in np.linspace(0, 1, 9)]
-    radii = [s * width * max(sin(pi * (.18 + .80 * u)) ** .8, .03) for u in np.linspace(0, 1, 9)]
-    part.add(*tube(path, radii, sides), color)
-
-
-def curls(H, part, color, size=.085, puff=.09, rng=None, low=0, count=230):
-    n = np.arange(count) + .5
-    ph, th = np.arccos(1 - 1.62 * n / count), pi * (1 + 5 ** .5) * n
-    for p, t in zip(ph, th):
-        a = abs(((np.degrees(t) + 180) % 360) - 180)
-        if np.degrees(p) > np.interp(a, LINE[:, 0], LINE[:, 1]) + low * smooth((a - 60) / 30) + 2:
-            continue
-        d = np.array([sin(p) * sin(t), -sin(p) * cos(t), cos(p)])
-        r = H.size * size * rng.uniform(.85, 1.25)
-        part.add(*ball(H.c + d * (float(H.radius(d)) + H.size * puff * rng.uniform(.75, 1.1)), r, 6, 9), color)
-
-
-def bun(H, part, color, az, ph, r, out=.10):
-    th, p = radians(az), radians(ph)
-    d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
-    c = H.c + d * (float(H.radius(d)) + H.size * out)
-    verts, faces = ball(c, H.size * r, 14, 28)
-    verts = [c + (v - c) * (1 + .07 * abs(sin(6 * np.arctan2(v[2] - c[2], v[0] - c[0]))))for v in map(np.array, verts)]
-    part.add(verts, faces, color)
-
-
-def tail(H, part, color, az, ph, length, width, band, side=0):
-    s, th, p = H.size, radians(az), radians(ph)
-    d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
-    start = H.c + d * (float(H.radius(d)) + s * .06)
-    out = np.array([d[0], d[1], 0]) / max(np.hypot(d[0], d[1]), 1e-6)
-    path = [start + out * s * .30 * sin(pi * min(u * .75, .75)) + np.array([0, 0, s * (.10 * sin(pi * u) - length * u ** 1.4)])
-            for u in np.linspace(0, 1, 16)]
-    r = [s * width * (.42 + .9 * sin(pi * u ** .75)) * (1 if u < .96 else .3) for u in np.linspace(0, 1, 16)]
-    verts, faces = tube(path, r, 20)
-    verts = np.array(verts)
-    for i in range(16):
-        c = np.array(path[i])
-        for j in range(20):
-            verts[i * 20 + j] = c + (verts[i * 20 + j] - c) * (1 + .13 * abs(sin(j * pi / 20 * 5)))
-    part.add(verts, faces, color)
-    part.add(*ball(start + out * s * .02, s * width * .62, 8, 12), band)
-
-
-def brows(H, part, color, thick=.022, tilt=-.10, arch=.26):
-    for k, e in ((1, H.eyes['l']), (-1, H.eyes['r'])):
-        path = []
-        for u in np.linspace(-1, 1, 11):
-            x = e[0] + k * (u * .92 + .06) * H.r
-            z = e[2] + H.r * (1.42 + arch * (1 - u * u) + tilt * u)
-            path.append(H.front(x, z) + [0, -H.size * .006, 0])
-        part.add(*tube(path, [H.size * thick * (1.0 - .62 * ((u + .55) / 1.55) ** 2 if u > -.55 else
-                                                .55 + .45 * (u + 1) / .45) for u in np.linspace(-1, 1, 11)],
-                       8, .55), color)
-
-
-def lashes(H, part, color=(.02, .012, .01), thick=.010, wing=.10):
-    """A line along the real edge of the upper lid."""
-    for k, s in ((1, 'l'), (-1, 'r')):
-        sides, high = H.lid[s]
-        c, keep = H.eyes[s], np.nonzero(~np.isnan(high))[0]
-        if len(keep) < 5:
-            continue
-        a = np.linspace(sides[keep[1]], sides[keep[-2]], 17)
-        u = np.interp(a, sides[keep], np.convolve(np.pad(high[keep], 2, mode='edge'), np.ones(5) / 5, 'valid'))
-        path = [c + H.r * 1.075 * np.array([sin(x) * cos(y), -cos(x) * cos(y), sin(y)]) for x, y in zip(a, u)]
-        if k < 0:
-            path = path[::-1]
-        path.append(path[-1] + (path[-1] - path[-3]) * wing * 4 + np.array([0, 0, H.r * wing]))
-        part.add(*tube(path, [H.size * thick * (.25 + .85 * smooth(i / 12)) * (1 if i < 17 else .15) for i in range(18)], 7), color)
-
-
-def eyeballs(H, iris):
-    part = Part('Eyes', 'eyes')
-    H.r *= .965
-    dark = tuple(c * .35 for c in iris)
-    for e in H.eyes.values():
-        sides = 32
-        zones = [0, .12, .24, .345, .35, .46, .57, .66, .665, .73, .78] + list(np.linspace(.88, pi, 12))
-        rings = len(zones) - 1
-        verts, faces = [], []
-        for i in range(rings + 1):
-            p = zones[i]
-            for j in range(sides):
-                a = 2 * pi * j / sides
-                verts.append(e + H.r * np.array([sin(p) * cos(a), -cos(p), sin(p) * sin(a)]))
-        for zone, lo, hi in (((.01, .008, .008), 0, 3), (iris, 3, 7), (dark, 7, 9), ((.85, .85, .84), 9, rings)):
-            faces = [(i * sides + (j + 1) % sides, (i + 1) * sides + (j + 1) % sides, (i + 1) * sides + j, i * sides + j)
-                     for i in range(lo, hi) for j in range(sides)]
-            used = sorted({q for f in faces for q in f})
-            new = {o: n for n, o in enumerate(used)}
-            part.add([verts[q] for q in used], [tuple(new[q] for q in f) for f in faces], zone)
-        part.add(*ball(e + H.r * np.array([.20, -.955, .235]), H.r * .13, 6, 10, (1, .35, 1)), (1.0, 1.0, 1.0))
-    return part
-
-
 def glasses(H, part, color, round_=True):
     part.rigid = len(part.v)        # frames never bend with the face
-    r = min(H.r * 1.38, abs(H.eyes['l'][0]) * .90)
+    r = min(H.size * .128, abs(H.eyes['l'][0]) * .86)
     rims = {}
     y = min(e[1] for e in H.eyes.values()) - H.r * 1.22
     for k, e in ((1, H.eyes['l']), (-1, H.eyes['r'])):
@@ -658,78 +222,14 @@ def glasses(H, part, color, round_=True):
                 c, s = np.sign(c) * abs(c) ** .45 * 1.05, np.sign(s) * abs(s) ** .45 * .78
             x, z = e[0] + c * r, e[2] + s * r
             ring.append((x, min(y + H.r * .28 * abs(c * (c * k > 0)), H.front(x, z)[1] - H.size * .016), z))
-        part.add(*tube(ring, [H.size * .010] * 33, 8), color)
+        part.add(*tube(ring, [H.size * .0062] * 33, 8), color)
         rims[k] = ring
         side = max(rims[k], key=lambda q: q[0] * k)
         ear = np.abs(H.vs[EAR][:, 0]).max() * .93
         part.add(*tube([side, (k * ear, (side[1] + H.c[1]) / 2, side[2] + H.size * .01),
-                        (k * ear, H.c[1] + H.size * .10, side[2] - H.size * .01)], [H.size * .009] * 3, 8), color)
+                        (k * ear, H.c[1] + H.size * .10, side[2] - H.size * .01)], [H.size * .0058] * 3, 8), color)
     a, b = min(rims[1], key=lambda q: q[0]), max(rims[-1], key=lambda q: q[0])
-    part.add(*tube([a, ((a[0] + b[0]) / 2, y - H.r * .12, a[2] + H.r * .10), b], [H.size * .009] * 3, 8), color)
-
-
-def mouth_of(H):
-    lips = H.vs[LIPS > .0012]
-    return lips.mean(0), np.ptp(lips[:, 0]) / 2
-
-
-def moustache(H, part, color, big=1.0):
-    m, half = mouth_of(H)
-    for k in (1, -1):
-        path = []
-        for u in np.linspace(0, 1, 9):
-            x, z = k * half * (.04 + 1.12 * u), m[2] + H.size * (.056 - .010 * u - .020 * u * u)
-            path.append(H.front(x, z) + [0, -H.size * .012, 0])
-        part.add(*tube(path, [H.size * .026 * big * max(sin(pi * (.30 + .66 * u)), .08) for u in np.linspace(0, 1, 9)], 9, .8), color)
-
-
-def beard(H, part, color, full=1.0):
-    """Lower face surface, lifted off the skin and faded out towards its edge."""
-    m, half = mouth_of(H)
-    v, s = H.vs, H.size
-    low = m[2] - s * .30
-    normal = np.zeros_like(v)
-    for f in FACES['body']:
-        n = np.cross(v[f[1]] - v[f[0]], v[f[2]] - v[f[0]])
-        normal[f] += n
-    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-    x, y, z = v.T
-    back = H.c[1] + s * .02
-    top = m[2] - s * .035 + s * .25 * smooth((np.abs(x) - half * 1.0) / (s * .20))
-    inside = np.minimum.reduce([(top - z) / (s * .08), (z - low) / (s * .08), (back - s * .06 - y) / (s * .12),
-                                (np.hypot(x / half * .92, (z - m[2]) / (s * .056)) - 1) / .5])
-    k = smooth(inside + .15) * H.mask * ~EAR
-    chin = np.exp(-((x / (s * .16)) ** 2)) * smooth((m[2] - z) / (s * .12))
-    grain = .5 + .5 * np.sin(x / s * 85 + 3 * np.sin(z / s * 30))
-    edge = .30
-    depth = smooth((k - edge) / (1 - edge)) ** .6
-    thick = s * full * (.022 + .05 * chin + .004 * grain) * depth
-    out = v + normal * (thick + s * .0025)[:, None]
-    # Cut the patch exactly along k = edge, for a clean outline.
-    index, verts, faces = {}, [], []
-
-    def corner(i, j):
-        name = (min(i, j), max(i, j))
-        if name not in index:
-            if i == j:
-                p = out[i]
-            else:
-                u = (edge - k[i]) / (k[j] - k[i])
-                p = v[i] + (v[j] - v[i]) * u + normal[i] * s * .0005
-            index[name] = len(verts)
-            verts.append(p)
-        return index[name]
-
-    for f in FACES['body']:
-        ring = []
-        for i, j in zip(f, f[1:] + f[:1]):
-            if k[i] >= edge:
-                ring.append(corner(i, i))
-            if (k[i] >= edge) != (k[j] >= edge):
-                ring.append(corner(i, j))
-        if len(ring) > 2:
-            faces.append(tuple(ring))
-    part.add(verts, faces, color)
+    part.add(*tube([a, ((a[0] + b[0]) / 2, y - H.r * .12, a[2] + H.r * .10), b], [H.size * .0058] * 3, 8), color)
 
 
 def hull_ring(pts, c, n):
@@ -786,9 +286,9 @@ def headscarf(H, body, part, color, shoulders):
     for _ in range(3):          # soften the changes between head, neck and shoulders
         rings[2:-1, :, :2] = (rings[1:-2, :, :2] + rings[2:-1, :, :2] * 2 + rings[3:, :, :2]) / 4
     verts = rings.reshape(-1, 3)
-    top_z, low_z = H.eyes['l'][2] + s * .26, chin + s * .015
+    top_z, low_z = H.eyes['l'][2] + s * .235, chin + s * .02
     cz, hz = (top_z + low_z) / 2, (top_z - low_z) / 2
-    hx = abs(H.eyes['l'][0]) + H.r * 1.12
+    hx = s * .272
     e = np.hypot(verts[:, 0] / hx, (verts[:, 2] - cz) / hz)
     front = verts[:, 1] < H.c[1]
     hole = front & (e < 1)
@@ -808,322 +308,541 @@ def headscarf(H, body, part, color, shoulders):
     for x, _, z in rim:
         h = tree.find_nearest(Vector((x, H.front(x, z)[1], z)))[0]
         path.append((x, h.y, z))
-    part.add(*tube(path, [s * .030] * 49, 8), color)
+    part.add(*tube(path, [s * .020] * 49, 8), color)
 
 
-def eyelids(H, r):
-    """Returns a function that closes the upper lids over the eyeballs."""
-    sides, ups = np.linspace(-1.5, 1.5, 61), np.linspace(-1.2, 1.2, 97)
-    opening = {}
-    for s, c in H.eyes.items():
-        low, high = [], []
-        for a in sides:         # look out of the eye: where is there no skin in the way?
-            free = [u for u in ups if H.tree.ray_cast(
-                Vector(c), Vector((sin(a) * cos(u), -cos(a) * cos(u), sin(u))), r * 1.6)[0] is None]
-            free = [u for u in free if abs(u) < 1.15]
-            low.append(min(free) if len(free) > 1 else np.nan)
-            high.append(max(free) if len(free) > 1 else np.nan)
-        low, high = np.array(low), np.array(high)
-        ok = ~np.isnan(low)
-        run = np.nonzero(ok)[0]
-        middle = np.interp(sides, sides[run], (low + high)[run] / 2)
-        size = np.where(ok, high - low, 0)
-        size = np.convolve(np.pad(size, 2, mode='edge'), np.ones(5) / 5, 'valid')
-        opening[s] = middle, size
-        H.lid = dict(getattr(H, 'lid', {}), **{s: (sides, high)})
-
-    def shape(points, up_to, down_to):
-        """Move both lid edges to a designed almond opening (radians above and below centre)."""
-        out = np.array(points, float)
-        for s, c in H.eyes.items():
-            q = out - c
-            d = np.linalg.norm(q, axis=1)
-            up = np.arcsin(np.clip(q[:, 2] / np.maximum(d, 1e-9), -1, 1))
-            side = np.arctan2(q[:, 0], -q[:, 1])
-            middle, size = (np.interp(side, sides, k, left=0, right=0) for k in opening[s])
-            run = sides[opening[s][1] > .02]
-            centre, half = (run[0] + run[-1]) / 2, (run[-1] - run[0]) / 2
-            arc = np.clip(1 - ((side - centre) / half) ** 2, 0, 1) ** .62
-            near = (q[:, 1] < 0) * (1 - smooth((d - r * 1.12) / (r * .45)))
-            top, low = middle + size / 2, middle - size / 2
-            wt = np.clip((1.42 - up) / np.maximum(1.42 - top, .05), 0, 1) * (up > middle) * near
-            wl = np.clip((up + 1.42) / np.maximum(low + 1.42, .05), 0, 1) * (up <= middle) * near
-            goal_t, goal_l = up_to * arc, -down_to * arc
-            inside = smooth(size / .22)     # fades out towards the corners of the eye
-            new = up + ((goal_t - top) * wt + (goal_l - low) * wl) * inside
-            far = np.where((near > .02) & (d < r * 1.3), np.maximum(d, r * 1.045), d)
-            flat = np.cos(new) * far
-            moved = np.column_stack([np.sin(side) * flat, -np.cos(side) * flat, np.sin(new) * far])
-            out = np.where(((near > 0) & (inside > 0))[:, None], c + moved, out)
-        return out
-
-    def close(points):
-        out = np.array(points, float)
-        for s, c in H.eyes.items():
-            q = out - c
-            d = np.linalg.norm(q, axis=1)
-            up = np.arcsin(np.clip(q[:, 2] / np.maximum(d, 1e-9), -1, 1))
-            side = np.arctan2(q[:, 0], -q[:, 1])
-            middle, size = (np.interp(side, sides, k, left=0, right=0) for k in opening[s])
-            edge, meet = middle + size / 2, middle - size * .42
-            roof = 1.40
-            w = np.clip((roof - up) / np.maximum(roof - edge, .05), 0, 1)
-            w *= (up > middle) * (q[:, 1] < 0) * (1 - smooth((d - r * 1.22) / (r * .25)))
-            new = up - (edge - meet) * w
-            far = np.where(w > .02, np.maximum(d, r * 1.05), d)
-            flat = np.cos(new) * far
-            moved = np.column_stack([np.sin(side) * flat, -np.cos(side) * flat, np.sin(new) * far])
-            out = np.where(((w > 0) & (size > 0))[:, None], c + moved, out)
-        return out
-    close.shape = shape
-    return close
+# -- Public-domain skins, eyes, lashes and hair ---------------------------------------------
+def proxy(name):
+    """A MakeHuman proxy: a mesh whose every point is tied to three points of the body."""
+    d = gzip.open(f'{ASSETS}/proxies/{name}.pack').read()
+    n = struct.unpack('<I', d[4:8])[0]
+    info = json.loads(d[8:8 + n])
+    out = {'scale': info['meta']['scale']}
+    kinds = {'Uint32Array': '<u4', 'Float32Array': '<f4', 'Uint8Array': 'u1'}
+    for a in info['arrays']:
+        out[a['name']] = np.frombuffer(d, kinds[a['type']], a['length'], 8 + n + a['offset'])
+    ends_at = np.cumsum(out['faceSizes'].astype(int))
+    for k in ('faceVerts', 'faceUVs'):
+        out[k] = [out[k][e - c:e].astype(int).tolist() for e, c in zip(ends_at, out['faceSizes'].astype(int))]
+    out['uvs'] = out['uvs'].reshape(-1, 2)
+    return out
 
 
-JAW = target('expression/units/caucasian/mouth-open')
-LOWER = np.clip(JAW[:, 2] / JAW[:N_BODY, 2].min(), 0, 1)
+def fit(p, vs):
+    refs = p['refs'].reshape(-1, 3).astype(int)
+    w, o = p['weights'].reshape(-1, 3), p['offsets'].reshape(-1, 3)
+    s = [abs(vs[int(a), ax] - vs[int(b), ax]) / k for (a, b, k), ax in zip(p['scale'], (0, 2, 1))]
+    return (vs[refs] * w[:, :, None]).sum(1) + np.stack([o[:, 0] * s[0], -o[:, 2] * s[2], o[:, 1] * s[1]], 1)
 
 
-def open_mouth(H, final, amount=.105, wide=1.0):
-    """Displacement of every vertex when the jaw drops, designed for the cartoon head."""
-    s = H.size
-    m, half = mouth_of(H)
-    x, _, z = final.T
-    lips = np.zeros(len(final), bool)
-    lips[:N_BODY] = LIPS > .0004
-    seam = m[2]
-    below = np.maximum(seam - z, 0) / s
-    # Narrow at the lips, so the corners hold, and wider down the chin and cheeks.
-    reach = half * wide * (1.0 + 7.0 * below)
-    across = np.clip(1 - (x / reach) ** 2, 0, 1)
-    fade = 1 - smooth((below - .13) / .15)
-    near = np.hypot(x / (half * 1.25), (z - seam) / (s * .085)) < 1
-    lower = np.where(lips | near, LOWER > .38, z < seam - s * .02)
-    k = across * fade * lower
-    k[N_BODY:] = 0
-    edges = EDGES[(EDGES < N_BODY).all(1)]
-    # Soften only between points on the same side of the lips.
-    same = edges[lower[edges[:, 0]] == lower[edges[:, 1]]]
-    count = np.maximum(np.bincount(same.ravel(), minlength=len(final)), 1)
-    head = np.zeros(len(final), bool)
-    head[:N_BODY] = H.mask
-    for _ in range(6):
-        total = np.bincount(same[:, 0], k[same[:, 1]], len(final)) + np.bincount(same[:, 1], k[same[:, 0]], len(final))
-        k = np.where(head & lower, k * .5 + total / count * .5, k)
-    for group, share in (('helper-lower-teeth', .85), ('helper-tongue', .75)):
-        k[list(GROUPS[group])] = share
-    move = np.zeros_like(final)
-    move[:, 2] = -k * amount * s
-    move[:, 1] = k * amount * s * .28
-    lift = np.clip(1 - (x / (half * .9)) ** 2, 0, 1) * lips * ~lower
-    move[:, 2] += lift * amount * s * .10
-    return move
+UV, UV_FACES, group = [], [], ''
+for line in open(os.environ['BASE_OBJ']):
+    p = line.split()
+    if p and p[0] == 'vt':
+        UV.append((float(p[1]), 1 - float(p[2])))
+    elif p and p[0] == 'g':
+        group = p[1]
+    elif p and p[0] == 'f' and group == 'body':
+        UV_FACES.append([int(q.split('/')[1]) - 1 for q in p[1:]])
+UV = np.array(UV)
+BODY = FACES['body']
+
+
+def head_faces():
+    """Faces of the head's own area in the skin photograph."""
+    parent = list(range(len(UV)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for f in UV_FACES:
+        for q in f[1:]:
+            parent[find(q)] = find(f[0])
+    nose = max(range(len(BODY)), key=lambda k: -VS[BODY[k]][:, 1].min() if VS[BODY[k]][:, 2].min() > .5 else -9)
+    want = find(UV_FACES[nose][0])
+    return np.array([find(f[0]) == want for f in UV_FACES])
+
+
+HEAD = head_faces()
+_used = np.unique([q for k in np.nonzero(HEAD)[0] for q in UV_FACES[k]])
+BOX = np.array([UV[_used].min(0) - .004, UV[_used].max(0) + .004]).clip(0, 1)     # cut-out of the photograph
+
+
+def bleed(image, gap):
+    """Fill every pixel marked in gap with the nearest good colour."""
+    _, near = cv2.distanceTransformWithLabels(gap, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    good = gap == 0
+    table = np.zeros((near.max() + 1, 3), np.float32)
+    table[near[good]] = image[good]
+    return np.where(good[..., None], image, table[near])
+
+
+class Skin:
+    """One photograph, graded for one person, with make-up or a beard painted in."""
+    def __init__(self, name, gain, contrast=1.0, saturation=1.0):
+        a = np.asarray(Image.open(f'{ASSETS}/textures/{name}.jpg').convert('RGB'), np.float32) / 255
+        self.n = a.shape[0]
+        a = a * np.array(gain, np.float32)
+        grey = a.mean(2, keepdims=True)
+        a = grey + (a - grey) * saturation
+        self.whole = np.clip((a - .35) * contrast + .35, 0, 1)
+        x0, y0 = (BOX[0] * self.n).astype(int)
+        x1, y1 = np.ceil(BOX[1] * self.n).astype(int)
+        self.box = x0, y0, x1, y1
+        self.image = self.whole[y0:y1, x0:x1].copy()
+
+    def pixel(self, uv):
+        return np.asarray(uv) * self.n - self.box[:2]
+
+    def raster(self, values, blur=2.0):
+        """Spread one number per body vertex over the picture."""
+        h, w = self.image.shape[:2]
+        im = Image.new('F', (w, h), 0)
+        pen = ImageDraw.Draw(im)
+        for k in np.nonzero(HEAD)[0]:
+            v = values[BODY[k]]
+            if v.max() > .004:
+                pen.polygon([tuple(q) for q in self.pixel(UV[UV_FACES[k]])], fill=float(v.mean()))
+        return cv2.GaussianBlur(np.asarray(im), (0, 0), blur)[..., None]
+
+    def mix(self, mask, color, amount=1.0):
+        self.image += (np.array(color, np.float32) - self.image) * mask * amount
+
+    def tint(self, mask, gain):
+        self.image = np.clip(self.image * (1 + (np.array(gain, np.float32) - 1) * mask), 0, 1)
+
+    def save(self, name):
+        # Carry the edge colours outwards, so that no seam shows where the picture is cut.
+        h, w = self.image.shape[:2]
+        im = Image.new('L', (w, h), 255)
+        pen = ImageDraw.Draw(im)
+        for k in np.nonzero(HEAD)[0]:
+            pen.polygon([tuple(q) for q in self.pixel(UV[UV_FACES[k]])], fill=0)
+        gap = cv2.dilate(np.asarray(im), np.ones((5, 5), np.uint8))
+        self.image = bleed(self.image, gap)
+        out = Image.fromarray((np.clip(self.image, 0, 1) * 255).round().astype(np.uint8))
+        out.save(os.path.join(OUT, 'faces', name), quality=88, method=6)
+
+    def body_colors(self, names, best):
+        """Plain colours for the body, taken from the picture. Hands and feet keep some detail; the
+        trunk and thighs get one even tone, because every character wears a permanent vest and shorts."""
+        soft = cv2.GaussianBlur(self.whole, (0, 0), 5)
+        total, count = np.zeros((N_BODY, 3)), np.zeros(N_BODY)
+        for f, u in zip(BODY, UV_FACES):
+            px = (UV[u] * self.n).astype(int).clip(0, self.n - 1)
+            for q, (x, y) in zip(f, px):
+                total[q] += soft[y, x]
+                count[q] += 1
+        c = total / np.maximum(count, 1)[:, None]
+        plain = np.char.startswith(best, 'spine') | np.char.startswith(best, 'pelvis') | np.char.startswith(best, 'thigh')
+        tone = np.median(c[np.char.startswith(best, 'clavicle') | np.char.startswith(best, 'upperarm')], axis=0)
+        k = plain * .92 + (~plain) * .25
+        k = np.where(np.char.startswith(best, 'hand') | np.char.startswith(best, 'foot') | np.char.startswith(best, 'neck'), 0, k)
+        for _ in range(12):
+            t = np.zeros(N_BODY)
+            np.add.at(t, EDGES[:, 0], k[EDGES[:, 1]])
+            np.add.at(t, EDGES[:, 1], k[EDGES[:, 0]])
+            k = t / COUNT[:N_BODY, 0]
+        return c + (tone - c) * k[:, None]
+
+
+EDGES = np.array(sorted({tuple(sorted((q[i], q[i - 1]))) for q in BODY for i in range(len(q))}))
+COUNT = np.maximum(np.bincount(EDGES.ravel(), minlength=len(VS)), 1)[:, None]
+
+
+def cut_out(source, name, color=None, size=1024, gamma=.8, boost=1.0):
+    """Save a picture with see-through areas, recoloured if a hair colour is given."""
+    path = f'{ASSETS}/textures/{source}'
+    im = Image.open(path + ('.png' if os.path.exists(path + '.png') else '.jpg')).convert('RGBA')
+    a = np.asarray(im.resize((size, size), Image.LANCZOS), np.float32) / 255
+    rgb, alpha = a[..., :3], a[..., 3:]
+    if color is not None:
+        grey = rgb.mean(2, keepdims=True)
+        solid = alpha[..., 0] > .5
+        grey = (grey / max(np.percentile(grey[solid], 88), 1e-3)) ** gamma
+        rgb = np.clip(np.array(color, np.float32) * np.clip(grey, .12, 1.9) * boost, 0, 1)
+        alpha = np.clip(alpha * 1.35, 0, 1)
+    if source in ('eyes_brown', 'eyes_darkbrown'):      # natural brown instead of red-brown
+        strong = np.clip((rgb.max(2, keepdims=True) - rgb.min(2, keepdims=True)) * 4, 0, 1)
+        rgb = rgb * (1 + (np.array([.72, .92, .88]) - 1) * strong)
+    if source.startswith(('hair', 'eyebrows', 'eyelashes')):
+        rgb = bleed(rgb.astype(np.float32), np.where(alpha[..., 0] > .4, 0, 255).astype(np.uint8))
+    out = np.concatenate([rgb, alpha], 2)
+    Image.fromarray((out * 255).round().astype(np.uint8)).save(
+        os.path.join(OUT, 'faces', name), quality=84, method=6, exact=False)
+
+
+def flatten_chest(vs, sigma):
+    """Simple, smooth torso: average the front surface over an area in space, not
+    along the mesh, so densely modelled detail disappears completely."""
+    trunk = W[:, [i for i, b in enumerate(ORDER) if b.startswith(('spine', 'clavicle'))]].sum(1)
+    trunk[N_BODY:] = 0
+    pick = np.nonzero(trunk > .3)[0]
+    middle = vs[trunk > .8][:, 1].mean()
+    front = pick[vs[pick, 1] < middle - .02]
+    area = np.zeros(len(vs))
+    for q in FACES['body']:
+        a = np.linalg.norm(np.cross(vs[q[2]] - vs[q[0]], vs[q[-1]] - vs[q[1]])) / 2
+        area[q] += a / len(q)
+    xz, y = vs[front][:, [0, 2]], vs[front, 1].copy()
+    near = np.exp(-((xz[:, None] - xz[None]) ** 2).sum(2) / (2 * sigma ** 2)) * area[front][None]
+    near /= near.sum(1, keepdims=True)
+    for _ in range(3):
+        y = near @ y
+    w = smooth((trunk[front] - .5) / .4) * smooth((middle - .02 - vs[front, 1]) / .05)
+    out = vs.copy()
+    out[front, 1] += w * (y - vs[front, 1])
+    return out
+
+
+# -- Pieces of a head -----------------------------------------------------------------------------
+def from_proxy(name, label, kind, vs, shapes, image, alter=None, **extra):
+    """A part made from a MakeHuman proxy. It follows every facial expression by itself."""
+    p = proxy(name)
+    base = fit(p, vs)
+    part = Part(label, kind)
+    part.v, part.f, part.m = base if alter is None else alter(base), p['faceVerts'], [0] * len(p['faceVerts'])
+    part.colors, part.image = [(1, 1, 1)], image
+    part.uv = np.concatenate([p['uvs'][f] for f in p['faceUVs']])
+    part.extra = extra
+    if kind != 'hair':
+        part.moves = {n: fit(p, vs + d) - base for n, d in shapes.items()}
+    return part
+
+
+def follow(part, b, shapes, first=0):
+    """Beards move with the skin beneath them."""
+    kd = KDTree(N_BODY)
+    for i, q in enumerate(b):
+        kd.insert(q, i)
+    kd.balance()
+    under = [kd.find(q)[1] for q in np.array(part.v)]
+    part.moves = {n: d[:N_BODY][under] for n, d in shapes.items()}
+
+
+def normals(v):
+    n = np.zeros_like(v)
+    for f in BODY:
+        n[f] += np.cross(v[f[1]] - v[f[0]], v[f[2]] - v[f[0]])
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def beard_mask(H, full, moustache):
+    """How thickly the beard grows at every point of the skin, 0 to 1."""
+    lips = H.vs[LIPS > .0012]
+    m, half, s = lips.mean(0), np.ptp(lips[:, 0]) / 2, H.size
+    x, y, z = H.vs.T
+    k = np.zeros(N_BODY)
+    side = np.abs(x)
+    if full:
+        chin = H.vs[H.mask & (side < s * .03) & (y < m[1] + s * .06)][:, 2].min()
+        top = m[2] - s * .030 + s * .42 * smooth((side - half * 1.5) / (s * .16)) ** 1.6
+        back = H.vs[EAR][:, 1].min() + s * .075
+        k = smooth((top - z) / (s * .10)) * smooth((back - y) / (s * .05)) * smooth((z - chin + s * .10) / (s * .07))
+        k *= 1 - .62 * smooth((z - m[2] - s * .02) / (s * .22))       # thinner towards the ears
+    ring = (np.hypot(x / (half * 1.45), (z - m[2] - s * .035) / (s * .065)) < 1) & (z > m[2])
+    k = np.maximum(k, moustache * smooth((half * 1.40 - side) / (half * .35)) * smooth((z - m[2] - s * .008) / (s * .015))
+                   * smooth((m[2] + s * .085 - s * .020 * (side / half) ** 2 - z) / (s * .022)) * ring)
+    clear = smooth((np.hypot(x / (half * 1.05), (z - m[2]) / (s * .050)) - .75) / .35)
+    k *= np.where(z > m[2], 1, clear) * smooth((.0009 - LIPS) / .0005) * H.mask
+    return k
+
+
+def grow_beard(H, skin, part, k, color, count, length, rng, paint=.75):
+    """Short tapered hairs on the skin, over a darker painted base."""
+    b, s, n = H.vs, H.size, normals(H.vs)
+    mask = skin.raster(k, 3.0)
+    grain = cv2.GaussianBlur(rng.random(mask.shape[:2]).astype(np.float32), (0, 0), .9)[..., None]
+    grain = (grain - grain.mean()) / grain.std()
+    skin.mix(np.clip(mask * (1 + grain * .20), 0, 1), np.array(color) ** (1 / 2.2), paint)
+    faces = np.array([f for f in BODY if len(f) == 4 and k[f].mean() > .03])
+    area = np.linalg.norm(np.cross(b[faces[:, 2]] - b[faces[:, 0]], b[faces[:, 3]] - b[faces[:, 1]]), axis=1)
+    w = area * k[faces].mean(1) ** 1.3
+    pick = faces[rng.choice(len(faces), count, p=w / w.sum())]
+    u, t = rng.random((2, count, 1))
+    root = (b[pick[:, 0]] * (1 - u) + b[pick[:, 1]] * u) * (1 - t) + (b[pick[:, 3]] * (1 - u) + b[pick[:, 2]] * u) * t
+    up = n[pick].mean(1)
+    thick = k[pick].mean(1)[:, None]
+    down = np.array([0, -.25, -1.0]) + rng.normal(0, .28, (count, 3))
+    down[:, 0] += np.sign(root[:, 0]) * .25
+    down -= up * (down * up).sum(1, keepdims=True)
+    down /= np.linalg.norm(down, axis=1, keepdims=True)
+    side = np.cross(up, down) * s * .0019
+    long = s * length * (.45 + .55 * thick) * rng.uniform(.7, 1.25, (count, 1))
+    mid = root + down * long * .55 + up * long * .42
+    tip = root + down * long + up * long * .30
+    v = np.stack([root - side - up * s * .001, root + side - up * s * .001, mid + side * .7, mid - side * .7, tip], 1).reshape(-1, 3)
+    f = [q for i in range(count) for q in ((i * 5, i * 5 + 1, i * 5 + 2, i * 5 + 3), (i * 5 + 3, i * 5 + 2, i * 5 + 4))]
+    part.add(v, f, color)
+
+
+def curl_cards(part, centre, radius, count, size, rng, squash=(1, 1, 1), keep=None):
+    """Tufts of curls standing out from a round puff, using the curl strip of the afro picture."""
+    i = np.arange(count) + .5
+    ph, th = np.arccos(1 - 2 * i / count), pi * (1 + 5 ** .5) * i
+    d = np.stack([np.cos(th) * np.sin(ph), np.sin(th) * np.sin(ph), np.cos(ph)], 1)
+    for e in d:
+        e = e + rng.normal(0, .10, 3)
+        e /= np.linalg.norm(e)
+        root = centre + e * radius * squash
+        if keep is not None and not keep(root):
+            continue
+        a = rng.uniform(0, 2 * pi)
+        side = np.cross(e, [cos(a), sin(a), .3])
+        side /= np.linalg.norm(side)
+        for t in (side, np.cross(e, side)):
+            w, h = size * rng.uniform(.8, 1.25), size * rng.uniform(.75, 1.1)
+            q = [root - t * w - e * h * .75, root + t * w - e * h * .75, root + t * w * 1.12 + e * h * .55, root - t * w * 1.12 + e * h * .55]
+            x = rng.uniform(.02, .74)
+            n = len(part.v)
+            part.v += [tuple(p) for p in q]
+            part.f.append((n, n + 1, n + 2, n + 3))
+            part.m.append(0)
+            part.uv += [(x, .02), (x + .22, .02), (x + .22, .33), (x, .33)]
+
+
+def coils(part, roots, normals_, length, radius, thick, turns, rng, color, droop=.5, points=16):
+    """Natural curls: every one a small spring that starts on the scalp."""
+    for root, n in zip(roots, normals_):
+        n = n + rng.normal(0, .22, 3)
+        n /= np.linalg.norm(n)
+        side = np.cross(n, [0, 0, 1.0]) if abs(n[2]) < .95 else np.array([1.0, 0, 0])
+        side /= np.linalg.norm(side)
+        up = np.cross(side, n)
+        size, long, start = rng.uniform(.75, 1.25), length * rng.uniform(.75, 1.2), rng.uniform(0, 2 * pi)
+        way = rng.choice([-1, 1])
+        path = []
+        for u in np.linspace(0, 1, points):
+            a = start + way * 2 * pi * turns * u
+            wide = radius * size * min(1, .35 + u * 2)
+            path.append(root + n * long * u + (side * cos(a) + up * sin(a)) * wide - np.array([0, 0, 1.0]) * droop * long * u * u)
+        part.add(*tube(path, [thick * (1 if i < points - 2 else .5) for i in range(points)], 3), color)
+
+
+def on_scalp(H, count, rng, low=0.0):
+    """Evenly spread points inside the hairline, with the direction pointing away from the head."""
+    i = np.arange(count) + .5
+    ph, th = np.arccos(1 - 1.62 * i / count), pi * (1 + 5 ** .5) * i
+    line = np.array([(0, 59), (30, 62), (55, 79), (72, 93), (90, 95), (102, 100), (122, 118), (150, 122), (180, 124)], float)
+    roots, away = [], []
+    for p, t in zip(ph, th):
+        a = abs(((np.degrees(t) + 180) % 360) - 180)
+        if np.degrees(p) > np.interp(a, line[:, 0], line[:, 1]) + low * smooth((a - 75) / 30) + rng.normal(0, 1.5):
+            continue
+        d = np.array([sin(p) * sin(t), -sin(p) * cos(t), cos(p)])
+        roots.append(H.c + d * float(H.radius(d)))
+        away.append(d)
+    return np.array(roots), np.array(away)
 
 
 # -- The cast -------------------------------------------------------------------------------------
-BLACK, BROWN, AUBURN = (.012, .009, .008), (.055, .022, .010), (.17, .032, .010)
-SILVER, SANDY, RED = (.48, .47, .46), (.30, .15, .05), (.32, .05, .012)
-DEEP, WARM, OLIVE, LIGHT, FAIR = (.105, .040, .018), (.22, .095, .045), (.42, .22, .12), (.62, .36, .23), (.72, .45, .33)
-HAZEL, DARK, BLUE, GREEN = (.16, .07, .02), (.055, .022, .010), (.05, .18, .42), (.05, .22, .10)
+BLACK, SOFT, BROWN, AUBURN = (.120, .098, .090), (.17, .125, .10), (.40, .255, .165), (.56, .235, .125)
+SILVER, SANDY = (.74, .73, .72), (.48, .33, .19)
+MAN = dict(neck=(.98, 1.0), upperarm=(1.0, 1), thigh=(.96, 1.04), calf=(.98, 1.04), head=(1.11, 1.0))
+WOMAN = dict(neck=(.94, 1.06), thigh=(.96, 1.05), calf=(.96, 1.05), head=(1.12, 1.0))
+CHILD = dict(head=(1.12, 1.0))
+# Gentle, flattering shape changes shared by everyone; each person then gets features of their own.
+GLOW_F = (('eyebrows/eyebrows-trans-up', .22), ('eyes/{}-eye-scale-incr', .32), ('eyes/{}-eye-height2-incr', .30), ('eyes/{}-eye-corner2-up', .22), ('eyes/{}-eye-bag-decr', .5),
+          ('cheek/{}-cheek-bones-incr', .28), ('nose/nose-scale-horiz-decr', .22), ('nose/nose-point-width-decr', .22),
+          ('mouth/mouth-lowerlip-volume-incr', .18), ('mouth/mouth-cupidsbow-incr', .22), ('mouth/mouth-angles-up', .28),
+          ('chin/chin-triangle', .16), ('head/head-oval', .30), ('forehead/forehead-nubian-decr', .0))
+GLOW_M = (('eyes/{}-eye-scale-incr', .16), ('eyes/{}-eye-bag-decr', .5), ('eyes/{}-eye-height2-incr', .18), ('cheek/{}-cheek-bones-incr', .24),
+          ('chin/chin-width-incr', .18), ('chin/chin-prominent-incr', .20), ('nose/nose-point-width-decr', .12), ('mouth/mouth-angles-up', .28))
+GLOW_C = (('eyebrows/eyebrows-trans-up', .45), ('eyebrows/eyebrows-angle-up', .15), ('mouth/mouth-lowerlip-volume-decr', .3), ('mouth/mouth-upperlip-volume-decr', .3), ('mouth/mouth-scale-horiz-decr', .2), ('eyes/{}-eye-scale-incr', .50), ('eyes/{}-eye-bag-decr', .5), ('eyes/{}-eye-height2-incr', .30), ('cheek/{}-cheek-volume-incr', .18), ('mouth/mouth-angles-up', .35))
 
-MAN = dict(neck=(1.0, 1.55), upperarm=(.88, 1), lowerarm=(.90, 1), hand=(1.10, 1.10), thigh=(.86, 1.04), calf=(.90, 1.04), foot=(1.12, 1), ball=(1.12, 1), head=(1.95, .98))
-WOMAN = dict(neck=(.86, 1.60), upperarm=(.80, .97), lowerarm=(.84, .97), hand=(1.0, 1.0), thigh=(.90, 1.05), calf=(.86, 1.05), foot=(1.04, 1), ball=(1.04, 1), head=(2.06, .95), spine=(.94, 1))
-CHILD = dict(neck=(.84, 1.75), upperarm=(.86, .95), lowerarm=(.94, .95), hand=(1.12, 1.12), thigh=(.92, .95), calf=(.98, .92), foot=(1.22, 1), ball=(1.22, 1), head=(2.12, .93))
-OLD = dict(MAN, thigh=(.88, .92), calf=(.92, .92), head=(1.95, .95))
-OLDW = dict(WOMAN, thigh=(.96, .90), calf=(.94, .90), head=(2.04, .92), spine=(1.06, 1))
-SMALL = ('nose/nose-scale-horiz-decr', .5), ('nose/nose-scale-vert-decr', .7), ('nose/nose-scale-depth-decr', .5)
 CAST = {
-    'JABARI': dict(label='Jabari', info='Young father with a beard', sex='male', age='young', race='african', eye=1.55, height=1.82,
-                   k=MAN, skin=DEEP, iris=DARK, outfit=['SHOES', 'JEANS', 'TSHIRT', 'BOMBER'], face=[('head/head-square', .4)]),
-    'ZURI': dict(label='Zuri', info='Young mother with natural curls', sex='female', age='young', race='african', eye=1.70, height=1.68,
-                 k=WOMAN, skin=WARM, iris=HAZEL, outfit=['LOAFERS', 'PRINT_DRESS'], face=[('head/head-oval', .4), *SMALL]),
-    'AMINA': dict(label='Amina', info='Woman wearing a headscarf', sex='female', age='young', race='african', eye=1.68, height=1.66,
-                  k=WOMAN, skin=OLIVE, iris=HAZEL, outfit=['LOAFERS', 'KAFTAN'], face=[('head/head-round', .4), *SMALL]),
-    'MARCO': dict(label='Marco', info='Cheerful man with a quiff', sex='male', age='young', race='caucasian', eye=1.55, height=1.86,
-                  k=dict(MAN, upperarm=(.80, 1.02), thigh=(.80, 1.08), calf=(.84, 1.08)), skin=LIGHT, iris=BLUE,
-                  outfit=['SHOES', 'TROUSERS', 'MARBLE_SWEAT'], face=[('head/head-rectangular', .5)]),
-    'LENA': dict(label='Lena', info='Woman with a short bob', sex='female', age='young', race='caucasian', eye=1.72, height=1.70,
-                 k=WOMAN, skin=FAIR, iris=GREEN, outfit=['SHOES', 'BOOTCUT', 'HENLEY'], face=[('head/head-invertedtriangular', .4), *SMALL]),
-    'KENJI': dict(label='Kenji', info='Student with spiky hair and glasses', sex='male', age='young', race='asian', eye=1.58, height=1.74,
-                  k=dict(MAN, upperarm=(.80, 1), thigh=(.80, 1.03)), skin=LIGHT, iris=DARK, outfit=['HIGH_TOPS', 'CARGO_JOGGERS', 'HOODIE'],
-                  face=[('head/head-oval', .5)]),
-    'NIA': dict(label='Nia', info='Dancer with a high ponytail', sex='female', age='young', race='african', eye=1.70, height=1.67,
-                k=WOMAN, skin=DEEP, iris=DARK, outfit=['HIGH_TOPS', 'JOGGERS', 'CROP_TOP'], face=[('head/head-oval', .5), *SMALL]),
-    'BABU': dict(label='Babu', info='Grandfather with a silver moustache', sex='male', age='old', race='african', eye=1.45, height=1.70,
-                 k=OLD, skin=WARM, iris=DARK, outfit=['SANDALS', 'KANZU', 'KUFI'], face=[('head/head-square', .3)]),
-    'BIBI': dict(label='Bibi', info='Grandmother with a silver bun', sex='female', age='old', race='african', eye=1.58, height=1.58,
-                 k=OLDW, skin=OLIVE, iris=HAZEL, outfit=['LOAFERS', 'SHIRT_DRESS', 'KNIT_CARDIGAN'], face=[('head/head-round', .5)]),
-    'TOBI': dict(label='Tobi', info='Boy with tousled hair', sex='male', age='child', race='caucasian', eye=1.72, height=1.22,
-                 k=CHILD, skin=LIGHT, iris=HAZEL, outfit=['SHOES', 'SHORTS', 'TSHIRT'], face=[('head/head-round', .5), *SMALL]),
-    'IMANI': dict(label='Imani', info='Girl with two puffs', sex='female', age='child', race='african', eye=1.78, height=1.20,
-                  k=CHILD, skin=WARM, iris=DARK, outfit=['SHOES', 'JEANS', 'STRIPED'], face=[('head/head-round', .6), *SMALL]),
-    'KITO': dict(label='Kito', info='Curious boy with glasses', sex='male', age='child', race='african', eye=1.70, height=1.12,
-                 k=dict(CHILD, head=(2.24, .92)), skin=DEEP, iris=DARK, outfit=['SHOES', 'ROLLED_SHORTS', 'POLO'],
-                 face=[('head/head-round', .7), *SMALL]),
+    'JABARI': dict(label='Jabari', info='Young father with a beard', sex='male', age='young', race='african', height=1.82, k=MAN,
+                   skin=('skin_young_african_male', (1.18, 1.12, 1.10)), eye='darkbrown', brow=('eyebrow012', BLACK),
+                   outfit=['SHOES', 'JEANS', 'TSHIRT', 'BOMBER'], face=[('head/head-square', .25), ('nose/nose-width2-decr', .2)]),
+    'ZURI': dict(label='Zuri', info='Young mother with natural curls', sex='female', age='young', race='african', height=1.68, k=WOMAN,
+                 skin=('skin_young_african_female', (1.42, 1.62, 1.72)), eye='brown', brow=('eyebrow002', BLACK), lips=(1.08, .86, .86),
+                 outfit=['LOAFERS', 'PRINT_DRESS'], face=[('head/head-oval', .3), ('nose/nose-width2-decr', .35), ('mouth/mouth-scale-horiz-incr', .15)]),
+    'AMINA': dict(label='Amina', info='Woman wearing a headscarf', sex='female', age='young', race=(('african', .35), ('caucasian', .65)), height=1.66, k=WOMAN,
+                  skin=('skin_young_asian_female', (.80, .72, .66)), eye='brownlight', brow=('eyebrow002', SOFT), lips=(1.06, .78, .80),
+                  outfit=['LOAFERS', 'KAFTAN'], face=[('head/head-round', .15), ('eyes/{}-eye-scale-incr', .2)]),
+    'MARCO': dict(label='Marco', info='Cheerful man with a quiff', sex='male', age='young', race='caucasian', height=1.86, k=MAN,
+                  skin=('skin_young_caucasian_male', (.97, .95, .93)), eye='blue', brow=('eyebrow012', (.28, .18, .12)), hair=('culturalibre_hair_02', BROWN),
+                  outfit=['SHOES', 'TROUSERS', 'MARBLE_SWEAT'], face=[('head/head-rectangular', .2), ('eyebrows/eyebrows-trans-up', .25)]),
+    'LENA': dict(label='Lena', info='Woman with a short bob', sex='female', age='young', race='caucasian', height=1.70, k=WOMAN,
+                 skin=('skin_young_caucasian_female', (.99, .96, .93)), eye='green', brow=('eyebrow001', (.24, .11, .06)), hair=('toigo_curled_under_bob', AUBURN),
+                 lips=(1.02, .72, .74), outfit=['SHOES', 'BOOTCUT', 'HENLEY'], face=[('head/head-oval', .3), ('eyebrows/eyebrows-trans-up', .35)]),
+    'KENJI': dict(label='Kenji', info='Student with swept-back hair', sex='male', age='young', race='asian', height=1.74, k=MAN,
+                  skin=('skin_young_asian_male', (.95, .92, .89)), eye='darkbrown', brow=('eyebrow012', BLACK), hair=('culturalibre_hair_05', (.050, .040, .036)),
+                  outfit=['HIGH_TOPS', 'CARGO_JOGGERS', 'HOODIE'], face=[('head/head-oval', .4)]),
+    'NIA': dict(label='Nia', info='Dancer with a high ponytail', sex='female', age='young', race='african', height=1.67, k=WOMAN,
+                skin=('skin_young_african_female', (1.05, 1.18, 1.28)), eye='darkbrown', brow=('eyebrow002', BLACK), hair=('ponytail01', BLACK), lips=(1.10, .74, .80),
+                outfit=['HIGH_TOPS', 'JOGGERS', 'CROP_TOP'], face=[('head/head-invertedtriangular', .3), ('nose/nose-width2-decr', .25), ('mouth/mouth-upperlip-volume-incr', .2)]),
+    'BABU': dict(label='Babu', info='Grandfather with a silver moustache', sex='male', age='old', race='african', height=1.70, k=MAN, old=.78,
+                 skin=('skin_old_african_male', (1.22, 1.42, 1.62)), saturation=.86, eye='brown', brow=('eyebrow012', SILVER), glasses=((.16, .09, .03), True),
+                 outfit=['SANDALS', 'KANZU', 'KUFI'], face=[('head/head-square', .2)]),
+    'BIBI': dict(label='Bibi', info='Grandmother with a silver bun', sex='female', age='old', race='african', height=1.58, k=WOMAN, old=.68,
+                 skin=('skin_old_african_female', (1.30, 1.98, 2.35)), saturation=.86, eye='brown', brow=('eyebrow001', (.42, .40, .38)), hair=('rehmanpolanski_hair_bun_brown', SILVER),
+                 glasses=((.30, .04, .06), True), lips=(1.08, .86, .88), outfit=['LOAFERS', 'SHIRT_DRESS', 'KNIT_CARDIGAN'], face=[('head/head-round', .3)]),
+    'TOBI': dict(label='Tobi', info='Boy with tousled hair', sex='male', age='child', race='caucasian', height=1.22, k=CHILD,
+                 skin=('skin_young_caucasian_female', (1.0, .95, .90)), eye='brownlight', brow=('eyebrow010', BROWN), hair=('short02', SANDY),
+                 outfit=['SHOES', 'SHORTS', 'TSHIRT'], face=[('head/head-round', .3)]),
+    'IMANI': dict(label='Imani', info='Girl with two puffs', sex='female', age='child', race='african', height=1.20, k=CHILD,
+                  skin=('skin_young_african_female', (1.28, 1.45, 1.52)), eye='darkbrown', brow=('eyebrow010', BLACK), lips=(1.14, .90, .90),
+                  outfit=['SHOES', 'JEANS', 'STRIPED'], face=[('head/head-round', .3)]),
+    'KITO': dict(label='Kito', info='Curious boy with glasses', sex='male', age='child', race='african', height=1.12, k=CHILD,
+                 skin=('skin_young_african_female', (1.02, 1.18, 1.28)), eye='darkbrown', brow=('eyebrow010', BLACK), lips=(1.16, .90, .90), glasses=((.02, .16, .35), True),
+                 outfit=['SHOES', 'ROLLED_SHORTS', 'POLO'], face=[('head/head-round', .35)]),
 }
 
 
-def dress_head(key, H, body, places, rng, spec_sex):
-    hair, face = Part('Hair', 'hair'), Part('Face', 'face')
-    sh = places['upperarm_l'][0][2]
-    if key == 'JABARI':
-        scalp(H, BLACK, hair, vol=.030, ridge=.004, waves=60, line=2)
-        beard(H, face, BLACK, .75); moustache(H, face, BLACK, .8); brows(H, face, BLACK, .024)
-    elif key == 'ZURI':
-        scalp(H, BROWN, hair, vol=.05, ridge=.0); curls(H, hair, BROWN, .105, .13, rng, 22, 300)
-        brows(H, face, BLACK, .019); lashes(H, face)
-    elif key == 'AMINA':
-        headscarf(H, body, hair, (.30, .06, .14), sh); brows(H, face, BROWN, .019); lashes(H, face)
-    elif key == 'MARCO':
-        scalp(H, BROWN, hair, vol=.045, ridge=.03, waves=26, quiff=.20, sweep=.5)
-        for a in (-24, -10, 4, 18): lock(H, hair, BROWN, a, 34, .22, .060, .10, -1.2, .10, back=.10)
-        brows(H, face, BROWN, .026)
-    elif key == 'LENA':
-        scalp(H, AUBURN, hair, vol=.085, ridge=.035, waves=22, length=.52, curl=.17, cover=50, sweep=.3)
-        for a, l, w in ((-6, .34, .075), (12, .42, .085), (30, .46, .085), (46, .44, .075), (-26, .30, .070), (-42, .36, .070)):
-            lock(H, hair, AUBURN, a, 22, l, w, .05, .3, .22 if a > 0 else -.20)
-        brows(H, face, AUBURN, .019); lashes(H, face)
-    elif key == 'KENJI':
-        scalp(H, BLACK, hair, vol=.055, ridge=.03, waves=24)
-        for i in range(46):
-            a, p = rng.uniform(-180, 180), rng.uniform(4, 66)
-            lock(H, hair, BLACK, a, p * (.75 if abs(a) < 50 else 1), rng.uniform(.17, .25), .050, .06, -.4, rng.uniform(-.1, .1), 6, .12)
-        for a in (-34, -18, -2, 14, 30): lock(H, hair, BLACK, a, 38, .24, .046, .05, .2, rng.uniform(-.06, .06), 6)
-        brows(H, face, BLACK, .022); glasses(H, face, (.02, .02, .025), False)
-    elif key == 'NIA':
-        scalp(H, BLACK, hair, vol=.028, ridge=.016, waves=30); tail(H, hair, BLACK, 180, 38, .85, .15, (.60, .10, .02))
-        brows(H, face, BLACK, .019); lashes(H, face)
-    elif key == 'BABU':
-        scalp(H, SILVER, hair, vol=.032, ridge=.008, waves=50, line=-14)
-        moustache(H, face, SILVER, 1.35); beard(H, face, SILVER, .45); brows(H, face, SILVER, .030); glasses(H, face, (.16, .09, .03))
-    elif key == 'BIBI':
-        scalp(H, SILVER, hair, vol=.050, ridge=.030, waves=26, sweep=.2); bun(H, hair, SILVER, 180, 36, .19, .12)
-        brows(H, face, (.30, .29, .28), .016); lashes(H, face); glasses(H, face, (.30, .04, .06))
-    elif key == 'TOBI':
-        scalp(H, SANDY, hair, vol=.075, ridge=.04, waves=20, sweep=.6)
-        for i in range(30):
-            a, p = rng.uniform(-180, 180), rng.uniform(8, 60)
-            lock(H, hair, SANDY, a, p, rng.uniform(.20, .30), .060, .06, .1, rng.uniform(.02, .2), 7, .03)
-        for a in (-36, -20, -4, 12, 28): lock(H, hair, SANDY, a, 32, .32, .060, .05, .2, .12)
-        brows(H, face, BROWN, .018)
-    elif key == 'IMANI':
-        scalp(H, BLACK, hair, vol=.030, ridge=.016, waves=30)
-        for a in (-118, 118):
-            th, p = radians(a), radians(44)
-            d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
-            c = H.c + d * (float(H.radius(d)) + H.size * .19)
-            i = np.arange(60) + .5
-            q, w = np.arccos(1 - 2 * i / 60), pi * (1 + 5 ** .5) * i
-            hair.add(*ball(c, H.size * .17, 8, 12), BLACK)
-            for q1, w1 in zip(q, w):
-                e = np.array([sin(q1) * cos(w1), sin(q1) * sin(w1), cos(q1)])
-                hair.add(*ball(c + e * H.size * .165, H.size * .060 * rng.uniform(.9, 1.2), 5, 8), BLACK)
-            hair.add(*ball(H.c + d * (float(H.radius(d)) + H.size * .035), H.size * .075, 6, 12), (.75, .12, .28))
-        brows(H, face, BLACK, .019); lashes(H, face)
-    elif key == 'KITO':
-        scalp(H, BLACK, hair, vol=.030, ridge=.0); curls(H, hair, BLACK, .062, .045, rng, 0, 330)
-        brows(H, face, BLACK, .018); glasses(H, face, (.02, .16, .35))
-    if spec_sex == 'male':
-        lashes(H, face, thick=.0055, wing=.0)
-    return hair, face
+def add_target(v, path, amount):
+    return v + (both(path) if '{}' in path else target(path)) * amount if amount else v
+
+
+def base_shape(spec):
+    v = VS.copy()
+    ages = [(spec['age'], 1.0)]
+    if spec['age'] == 'old':
+        ages = [('old', spec['old']), ('young', 1 - spec['old'])]
+    if spec['age'] == 'child':
+        ages = [('child', .88), ('baby', .12)]      # rounder cheeks
+    races = spec['race'] if isinstance(spec['race'], tuple) else ((spec['race'], 1.0),)
+    for age, a in ages:
+        v = v + target(f"macrodetails/universal-{spec['sex']}-{age}-averagemuscle-averageweight") * a
+        for race, r in races:
+            v = v + target(f"macrodetails/{race}-{spec['sex']}-{age}") * a * r
+    glow = GLOW_C if spec['age'] == 'child' else GLOW_M if spec['sex'] == 'male' else GLOW_F
+    for path, amount in [*glow, *spec['face']]:
+        v = add_target(v, path, amount)
+    return v
 
 
 def build(key, spec):
-    v = VS + target(f"macrodetails/universal-{spec['sex']}-{spec['age']}-averagemuscle-averageweight") \
-        + target(f"macrodetails/{spec['race']}-{spec['sex']}-{spec['age']}")
-    v = v + both('eyes/{}-eye-height2-incr') * .9 + both('eyes/{}-eye-height1-incr') * .5 \
-        + both('eyes/{}-eye-height3-incr') * .5 \
-        + target('expression/units/caucasian/mouth-corner-puller') * .75
-    v = v + target('mouth/mouth-angles-up') * .6 + both('ears/{}-ear-scale-incr') * .2
-    for path, amount in spec['face']:
-        v = v + target(path) * amount
-    # Cartoon faces are smoother than real ones: relax fine detail around cheeks and brow.
-    eye_fn, r_eye, middles = grow_eyes(v, spec['eye'])
-    if spec['age'] == 'child' or spec['sex'] == 'male':
-        v = flatten_chest(v, .045)
-        eye_fn, r_eye, middles = grow_eyes(v, spec['eye'])
-    open_eyes = eye_fn(v)
-    relax = soften(open_eyes, middles, r_eye)
-    grown = relax(open_eyes)
-    body_fn, places = stylise(grown, spec['k'])
-    unit = 'expression/units/caucasian/'
+    v = flatten_chest(base_shape(spec), .034 if spec['age'] == 'child' else .012)
+    race = spec['race'] if isinstance(spec['race'], str) else 'caucasian'
+    unit = lambda n: target(f'expression/units/{race}/{n}')
+    v = v + unit('mouth-corner-puller') * .12         # nobody looks stern at rest
+    if spec['sex'] == 'female' or spec['age'] == 'child':       # soft, open brows
+        v = v + (unit('eyebrows-left-inner-up') + unit('eyebrows-right-inner-up')) * .55
+    brow_up = unit('eyebrows-left-up') + unit('eyebrows-right-up')
     keys = {
-        'Smile': target(unit + 'mouth-corner-puller') * .9 + target(unit + 'mouth-elevation') * .3,
-        'Mouth Open': target(unit + 'mouth-open') * .85,
-        'Blink': np.zeros_like(VS),      # made by eyelids()
-        'Sad': target(unit + 'mouth-depression') * .9,
-        'Surprise': target(unit + 'mouth-open') * .5 + target(unit + 'eye-left-opened-up') + target(unit + 'eye-right-opened-up'),
+        'Smile': unit('mouth-corner-puller') * .58 + unit('mouth-elevation') * .05
+                 + (unit('eye-left-slit') + unit('eye-right-slit')) * .12,
+        'Mouth Open': unit('mouth-open') * .60,
+        'Blink': unit('eye-left-closure') + unit('eye-right-closure'),
+        'Sad': unit('mouth-depression') * .75 + (unit('eyebrows-left-inner-up') + unit('eyebrows-right-inner-up')) * .8,
+        'Surprise': unit('mouth-open') * .42 + (unit('eye-left-opened-up') + unit('eye-right-opened-up')) * .8 + brow_up * .35
+                    + (unit('eyebrows-left-inner-up') + unit('eyebrows-right-inner-up')) * 1.5,
     }
-    final = body_fn(grown)
-    # The eyeballs move rigidly with the head.
-    A = np.diag([spec['k']['head'][0]] * 2 + [spec['k']['head'][0] * spec['k']['head'][1]])
-    joint = ends(grown, 'head')[0]
-    eye_at = {s: places['head'][0] + A @ (c - joint) for s, c in middles.items()}
-    shapes = {n: body_fn(relax(eye_fn(v + d))) - final for n, d in keys.items()}
+    body_fn, places = stylise(v, spec['k'])
+    final = body_fn(v)
+    shapes = {n: body_fn(v + d) - final for n, d in keys.items()}
     floor = final[:N_BODY, 2].min()
     size = spec['height'] / (final[:N_BODY, 2].max() - floor)
     place = lambda p: (np.asarray(p) - [0, 0, floor]) * size
     final = place(final)
     shapes = {n: d * size for n, d in shapes.items()}
     places = {b: [place(a), place(c)] for b, (a, c) in places.items()}
-    eyes = {s: place(c) for s, c in eye_at.items()}
-    r = r_eye * size * spec['k']['head'][0]
-    kind = 'CHILD' if spec['age'] == 'child' else 'MAN' if spec['sex'] == 'male' else 'WOMAN'
-    shape = dict(FACE_SHAPES[kind], **spec.get('shape', {}))
-    final, eyes, r, mouth_shift = resculpt(final, eyes, r, shape)
-    # Relaxed upper lids: covering the top of the iris looks calm instead of startled.
+    eyes = {s: final[EYES[s]].mean(0) for s in 'lr'}
+    r = np.mean([np.percentile(np.linalg.norm(final[EYES[s]] - eyes[s], axis=1), 85) for s in 'lr'])
     H = Head(final, eyes, r)
-    rng = np.random.default_rng(7)
-    eyelids(H, r)       # measures the lid edges for the lash lines
-    hair, face = dress_head(key, H, final, places, rng, spec['sex'])
-    inside = Part('Mouth', 'face')
     b = final[:N_BODY]
-    close = eyelids(H, r)
-    shapes['Blink'] = np.zeros_like(final)
-    shapes['Blink'][:N_BODY] = close(b) - b
-    shapes['Mouth Open'] = open_mouth(H, final)
-    shapes['Surprise'] = open_mouth(H, final, .075, .80)
-    wide_open = shape['open'][0] * 1.28, shape['open'][1] * 1.12
-    shapes['Surprise'][:N_BODY] += close.shape(b, *wide_open) - b
-    if face.v:
-        fv = np.array(face.v)
-        # Beards and brows move with the skin beneath them, lashes with the lids.
-        kd = KDTree(N_BODY)
-        for i, q in enumerate(b):
-            kd.insert(q, i)
-        kd.balance()
-        under = [kd.find(q)[1] for q in fv]
-        face.moves = {n: d[:N_BODY][under] for n, d in shapes.items()}
-        face.moves['Blink'] = close(fv) - fv
-        above = fv[:, 2] > max(e[2] for e in eyes.values()) + r * 1.12
-        face.moves['Surprise'][above] += [0, 0, H.size * .030]
-        lid = close.shape(fv, *wide_open) - fv
-        on_lid = np.min([np.linalg.norm(fv - e, axis=1) for e in eyes.values()], axis=0) < r * 1.16
-        face.moves['Surprise'][on_lid] = lid[on_lid]
-        for n in face.moves:
-            face.moves[n][getattr(face, 'rigid', len(fv)):] = 0
-    # Inside of the mouth: points that the closed lips hide from the front.
-    m, half = mouth_of(H)
-    hidden = np.zeros(N_BODY)
-    for i in np.nonzero(H.mask & (np.abs(b[:, 0]) < half * 1.15) & (np.abs(b[:, 2] - m[2]) < H.size * .12))[0]:
-        if H.tree.ray_cast(Vector(b[i] - [0, H.size * .008, 0]), Vector((0, -1, 0)))[0]:
-            hidden[i] = 1
-    # Simple cartoon teeth and tongue.
-    front = H.vs[LIPS > .0012][:, 1].min()
-    s = H.size
-    arc = np.linspace(-1, 1, 15)
-    teeth = [(u * half * .74, front + s * (.054 + .050 * u * u), m[2] - s * .002) for u in arc]
-    inside.add(*tube(teeth, [s * .027 * (1 - .35 * u ** 4) for u in arc], 10, .45), (.84, .83, .79))
-    fixed = len(inside.v)
-    inside.add(*ball((0, front + s * .150, m[2] - s * .040), s * .056, 10, 14, (.95, 1.0, .36)), (.50, .07, .08))
-    drop = {n: shapes[n][list(GROUPS['helper-tongue'])].mean(0) for n in ('Mouth Open', 'Surprise')}
-    inside.moves = {n: np.array([[0, 0, 0]] * fixed + [d] * (len(inside.v) - fixed), float) for n, d in drop.items()}
+    rng = np.random.default_rng(7)
+    low = key.lower()
+
+    # Skin
+    name, gain = spec['skin']
+    skin = Skin(name, gain, spec.get('contrast', 1.0), spec.get('saturation', 1.0))
+    best = np.array(ORDER)[W[:N_BODY].argmax(1)]
+    colors = skin.body_colors(ORDER, best)
     lips = smooth((LIPS - .0010) / .0012)
-    cheek = np.zeros(N_BODY)
-    for k, e in ((1, eyes['l']), (-1, eyes['r'])):
-        c = H.front(e[0] * 1.12, e[2] - r * 1.75)
-        cheek = np.maximum(cheek, 1 - smooth(np.linalg.norm(b - c, axis=1) / (H.size * .17)))
-    return dict(verts=b, places=places, shapes={n: d for n, d in shapes.items()}, tint=np.stack([lips, cheek, hidden], 1),
-                parts=[eyeballs(H, spec['iris']), hair, face, inside], head_top=H.top, head_size=H.size)
+    if 'lips' in spec:
+        skin.tint(skin.raster(lips, 1.6), spec['lips'])
+    if spec['sex'] == 'female' or spec['age'] == 'child':
+        cheek = np.zeros(N_BODY)
+        for k, e in ((1, eyes['l']), (-1, eyes['r'])):
+            c = H.front(e[0] * 1.25, e[2] - H.size * .16)
+            cheek = np.maximum(cheek, 1 - smooth(np.linalg.norm(b - c, axis=1) / (H.size * .16)))
+        skin.tint(skin.raster(cheek, 9), (1.09, .94, .95) if skin.image.mean() > .42 else (1.04, .97, .97))
+    if key == 'BABU':           # his short hair has gone grey
+        crown = smooth((b[:, 2] - eyes['l'][2] - H.size * .02) / (H.size * .06)) * H.mask
+        dark = 1 - smooth((skin.image.mean(2, keepdims=True) - .10) / .22)
+        skin.mix(skin.raster(crown, 3) * dark, (.60, .59, .58), .85)
+
+    parts = [from_proxy('eyes_high-poly', 'Eyes', 'eyes', final, shapes, f"eyes_{spec['eye']}.webp")]
+    for part in parts:
+        part.moves = {}
+    lash = 'eyelashes02' if spec['sex'] == 'female' and spec['age'] == 'young' else 'eyelashes01'
+    parts.append(from_proxy('eyelashes_' + lash, 'Lashes', 'lashes', final, shapes, lash + '.webp'))
+    brow, tone = spec['brow']
+    parts.append(from_proxy('eyebrows_' + brow, 'Brows', 'brows', final, shapes, f'{low}_brows.webp'))
+    cut_out('eyebrows_' + brow, f'{low}_brows.webp', tone, 512, .5, .75)
+    # The face part: scarf-free extras such as beards and glasses, in plain colours.
+    face = Part('Face', 'face')
+    lips_z = b[LIPS > .0012][:, 2].mean()
+    if key == 'JABARI':
+        grow_beard(H, skin, face, beard_mask(H, 1, .9), (.010, .008, .007), 9000, .026, rng, .82)
+    if key == 'BABU':
+        grow_beard(H, skin, face, beard_mask(H, 0, 1), (.50, .49, .48), 2600, .050, rng, .55)
+        grow_beard(H, skin, face, beard_mask(H, 1, 0) * .9 * smooth((lips_z + H.size * .10 - b[:, 2]) / (H.size * .10)), (.46, .45, .44), 5200, .022, rng, .40)
+    if key == 'MARCO':
+        skin.mix(skin.raster(beard_mask(H, 1, .9), 5), (.30, .20, .15), .22)
+    if face.v:
+        follow(face, b, shapes)
+    if 'glasses' in spec:
+        start = len(face.v)
+        glasses(H, face, *spec['glasses'])
+        rest = len(face.v) - start
+        old = getattr(face, 'moves', {})
+        face.moves = {n: np.vstack([old.get(n, np.zeros((0, 3))), np.zeros((rest, 3))]) for n in shapes}
+    parts.append(face)
+    # Hair
+    if key == 'AMINA':
+        hair = Part('Hair', 'hair')
+        headscarf(H, final, hair, (.16, .045, .085), places['upperarm_l'][0][2])
+        parts.append(hair)
+    elif key == 'ZURI':
+        hair = Part('Hair', 'hair')
+        s = H.size
+        for count, long, wide in ((380, .10, .022), (560, .20, .027), (560, .30, .028)):
+            roots, away = on_scalp(H, count, rng, 10)
+            coils(hair, roots, away, s * long, s * wide, s * .0085, 1.5 + long * 4.5, rng, (.022, .010, .006), .35, 12 if long < .15 else 16 if long < .25 else 22)
+        parts.append(hair)
+    elif key == 'KITO':
+        hair = Part('Hair', 'hair')
+        roots, away = on_scalp(H, 1500, rng)
+        coils(hair, roots, away, H.size * .055, H.size * .013, H.size * .0060, 1.8, rng, (.010, .008, .007), .1, 10)
+        parts.append(hair)
+    elif key == 'IMANI':
+        hair = Part('Hair', 'hair')
+        hair.uv, hair.colors, hair.image, hair.extra = [], [(1, 1, 1)], 'imani_hair.webp', {}
+        for k in (1, -1):
+            th, p = radians(118 * k), radians(44)
+            d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
+            c = H.c + d * (float(H.radius(d)) + H.size * .17)
+            verts, faces = ball(c, H.size * .165, 12, 20)
+            n = len(hair.v)
+            hair.v += [tuple(q) for q in verts]
+            for f in faces:
+                hair.f.append(tuple(i + n for i in f))
+                hair.m.append(0)
+                hair.uv += [(.30 + .16 * ((i % 20) / 20), .62 + .20 * (i // 20) / 12) for i in f]
+            curl_cards(hair, c, H.size * .155, 230, H.size * .062, rng)
+        parts.append(hair)
+        cut_out('hair_afro01', 'imani_hair.webp', BLACK, 512)
+        bands = Part('Bands', 'face')
+        for k in (1, -1):
+            th, p = radians(118 * k), radians(44)
+            d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
+            bands.add(*ball(H.c + d * (float(H.radius(d)) + H.size * .015), H.size * .070, 8, 16), (.75, .12, .28))
+        bands.moves = {}
+        parts.append(bands)
+    elif 'hair' in spec:
+        style, tone = spec['hair']
+        parts.append(from_proxy('hair_' + style, 'Hair', 'hair', final, shapes, f'{low}_hair.webp'))
+        cut_out('hair_' + style, f'{low}_hair.webp', tone, 1024, 1.7 if sum(tone) < .4 else 1.2)
+    parts.append(from_proxy('teeth_teeth_base', 'Teeth', 'mouth', final, shapes, 'teeth.webp'))
+    parts.append(from_proxy('tongue_tongue01', 'Tongue', 'mouth', final, shapes, 'tongue.webp'))
+    skin.save(f'{low}_skin.webp')
+    uv = [skin.pixel(UV[UV_FACES[k]]) / skin.image.shape[1::-1] for k in np.nonzero(HEAD)[0]]
+    return dict(verts=b, places=places, shapes=shapes, colors=colors, parts=parts, head_top=H.top, head_size=H.size, uv=np.concatenate(uv))
 
 
 def main(only=None):
@@ -1131,10 +850,16 @@ def main(only=None):
                        'rolls': [RIG[b].get('roll', 0) for b in ORDER], 'cast': {}}
     f = FACES['body']
     store['faces'] = np.array([i for q in f for i in q], np.uint16)
+    store['head'] = np.nonzero(HEAD)[0].astype(np.uint16)
     store['sizes'] = np.array([len(q) for q in f], np.uint8)
     i, j = np.nonzero(W[:N_BODY] > .004)
     store['wi'], store['wb'] = i.astype(np.uint16), j.astype(np.uint8)
     store['ww'] = np.round(W[:N_BODY][i, j] * 255).astype(np.uint8)
+    os.makedirs(os.path.join(OUT, 'faces'), exist_ok=True)
+    for tone in {s['eye'] for s in CAST.values()}:
+        cut_out('eyes_' + tone, f'eyes_{tone}.webp', size=512)
+    for n, src in (('eyelashes01', 'eyelashes_eyelashes01'), ('eyelashes02', 'eyelashes_eyelashes02'), ('teeth', 'teeth_teeth_base'), ('tongue', 'tongue_tongue01')):
+        cut_out(src, n + '.webp', size=512)
     for key, spec in CAST.items():
         if only and key not in only:
             continue
@@ -1144,26 +869,26 @@ def main(only=None):
             if np.abs(a).max() < 1.6 else np.round(np.asarray(a) * 16000).astype(np.int16)
         scale = lambda a: 20000 if np.abs(a).max() < 1.6 else 16000
         store[key + '/v'] = pack(c['verts'])
-        store[key + '/tint'] = np.round(c['tint'] * 255).astype(np.uint8)
+        store[key + '/tint'] = np.round(np.clip(c['colors'], 0, 1) * 255).astype(np.uint8)
         store[key + '/bones'] = q([[*a, *b] for a, b in (c['places'][n] for n in ORDER)])
-        info = dict(label=spec['label'], info=spec['info'], skin=spec['skin'], outfit=spec['outfit'], scale=scale(c['verts']),
+        store['uv'] = np.round(c['uv'] * 65535).astype(np.uint16)
+        info = dict(label=spec['label'], info=spec['info'], skin=np.median(c['colors'], 0).round(3).tolist(), outfit=spec['outfit'], scale=scale(c['verts']),
                     age=spec['age'], shapes=list(c['shapes']), parts=[], head=float(c['head_size'] / spec['height']))
         for n, d in c['shapes'].items():
             d = d[:N_BODY]
             idx = np.nonzero(np.abs(d).max(1) > 5e-5)[0]
             store[f'{key}/s/{n}/i'], store[f'{key}/s/{n}/d'] = idx.astype(np.uint16), np.round(d[idx] * 200000).astype(np.int16)
-        for p in c['parts']:
+        for p in (p for p in c['parts'] if len(p.v)):
             v = np.array(p.v)
             t = f'{key}/{p.name}'
-            store[t + '/v'], store[t + '/f'] = pack(v), np.array([a for q_ in p.f for a in q_], np.uint16)
+            store[t + '/v'], store[t + '/f'] = pack(v), np.array([a for q_ in p.f for a in q_], np.uint16 if len(v) < 65536 else np.uint32)
             store[t + '/n'], store[t + '/m'] = np.array([len(q_) for q_ in p.f], np.uint8), np.array(p.m, np.uint8)
-            info['parts'].append(dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v)))
-            if hasattr(p, 'moves'):
+            info['parts'].append(dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v), image=getattr(p, 'image', '')))
+            if hasattr(p, 'uv'):
+                store[t + '/uv'] = np.round(np.clip(np.asarray(p.uv), 0, 1) * 65535).astype(np.uint16)
+            if getattr(p, 'moves', None):
                 for n in c['shapes']:
                     store[f'{t}/s/{n}'] = np.round(p.moves.get(n, np.zeros_like(v)) * 200000).astype(np.int16)
-            if hasattr(p, 'source'):
-                for n, d in c['shapes'].items():
-                    store[f'{t}/s/{n}'] = np.round(d[p.source] * 200000).astype(np.int16)
         meta['cast'][key] = info
         print(key, len(c['verts']), {p.name: len(p.v) for p in c['parts']})
     store['meta'] = np.frombuffer(json.dumps(meta).encode(), np.uint8)

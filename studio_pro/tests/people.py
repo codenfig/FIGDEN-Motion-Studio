@@ -1,4 +1,4 @@
-"""Line-up of the cartoon cast: python tests/people.py out.png [face|full] KEYS"""
+"""Line-up of the cast: python tests/people.py out.png [face|full] KEYS"""
 from render import *
 import figden_motion_studio_pro.cast as C
 out, mode, keys = sys.argv[1:4]
