@@ -118,12 +118,14 @@ def create(context, key):
         arm.display_type = 'STICK'
         rig['figden_character'] = key
         rig['figden_head'] = info['head']
+        rig['figden_person'] = 1        # can be changed with Create a Person
 
         # Body
         verts = z[key + '/v'].astype(np.float32) / info['scale']
         mesh = new_mesh(label + ' Body', verts, z['faces'], z['sizes'])
         body = bpy.data.objects.new(label + ' Body', mesh)
         collection.objects.link(body)
+        body['figden_body'] = 1
         groups = [body.vertex_groups.new(name=n) for n in names]
         for i, b, w in zip(z['wi'].tolist(), z['wb'].tolist(), z['ww'].tolist()):
             groups[b].add([i], w / 255, 'REPLACE')
@@ -161,7 +163,7 @@ def create(context, key):
             pm.polygons.foreach_set('material_index', z[t + '/m'].astype(np.int32))
             obj = bpy.data.objects.new(pm.name, pm)
             collection.objects.link(obj)
-            obj[PART] = part['kind']
+            obj[PART], obj['figden_piece'] = part['kind'], part['name']
             weight_part(obj, pv, verts, z, names, part['kind'])
             if f'{t}/s/{info["shapes"][0]}' in z.files:
                 add_shapes(obj, info['shapes'], len(pv), lambda n, t=t: (

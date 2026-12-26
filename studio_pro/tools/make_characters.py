@@ -123,6 +123,7 @@ def stylise(vs, k):
                 A, h, n = move[b]
                 out += w * (n + (points - h) @ A.T)
         return out
+    apply.matrices = np.array([move[b][0] for b in ORDER])
     return apply, places
 
 
@@ -498,7 +499,7 @@ def flatten_chest(vs, sigma):
 
 
 # -- Pieces of a head -----------------------------------------------------------------------------
-def from_proxy(name, label, kind, vs, shapes, image, alter=None, **extra):
+def from_proxy(name, label, kind, vs, shapes, image, alter=None):
     """A part made from a MakeHuman proxy. It follows every facial expression by itself."""
     p = proxy(name)
     base = fit(p, vs)
@@ -506,7 +507,7 @@ def from_proxy(name, label, kind, vs, shapes, image, alter=None, **extra):
     part.v, part.f, part.m = base if alter is None else alter(base), p['faceVerts'], [0] * len(p['faceVerts'])
     part.colors, part.image = [(1, 1, 1)], image
     part.uv = np.concatenate([p['uvs'][f] for f in p['faceUVs']])
-    part.extra = extra
+    part.proxy = name
     if kind != 'hair':
         part.moves = {n: fit(p, vs + d) - base for n, d in shapes.items()}
     return part
@@ -787,7 +788,8 @@ def build(key, spec):
     if face.v:
         follow(face, b, shapes)
     if 'glasses' in spec:
-        start = len(face.v)
+        start = face.rigid_from = len(face.v)
+        face.hairs = len(face.colors)       # the first colours belong to a beard
         glasses(H, face, *spec['glasses'])
         rest = len(face.v) - start
         old = getattr(face, 'moves', {})
@@ -812,7 +814,7 @@ def build(key, spec):
         parts.append(hair)
     elif key == 'IMANI':
         hair = Part('Hair', 'hair')
-        hair.uv, hair.colors, hair.image, hair.extra = [], [(1, 1, 1)], 'imani_hair.webp', {}
+        hair.uv, hair.colors, hair.image = [], [(1, 1, 1)], 'imani_hair.webp'
         for k in (1, -1):
             th, p = radians(118 * k), radians(44)
             d = np.array([sin(p) * sin(th), -sin(p) * cos(th), cos(p)])
@@ -842,7 +844,7 @@ def build(key, spec):
     parts.append(from_proxy('tongue_tongue01', 'Tongue', 'mouth', final, shapes, 'tongue.webp'))
     skin.save(f'{low}_skin.webp')
     uv = [skin.pixel(UV[UV_FACES[k]]) / skin.image.shape[1::-1] for k in np.nonzero(HEAD)[0]]
-    return dict(verts=b, places=places, shapes=shapes, colors=colors, parts=parts, head_top=H.top, head_size=H.size, uv=np.concatenate(uv))
+    return dict(verts=b, places=places, shapes=shapes, colors=colors, parts=parts, head_top=H.top, head_size=H.size, uv=np.concatenate(uv), size=size, matrices=body_fn.matrices)
 
 
 def main(only=None):
@@ -856,7 +858,7 @@ def main(only=None):
     store['wi'], store['wb'] = i.astype(np.uint16), j.astype(np.uint8)
     store['ww'] = np.round(W[:N_BODY][i, j] * 255).astype(np.uint8)
     os.makedirs(os.path.join(OUT, 'faces'), exist_ok=True)
-    for tone in {s['eye'] for s in CAST.values()}:
+    for tone in sorted({s['eye'] for s in CAST.values()} | {'grey'}):
         cut_out('eyes_' + tone, f'eyes_{tone}.webp', size=512)
     for n, src in (('eyelashes01', 'eyelashes_eyelashes01'), ('eyelashes02', 'eyelashes_eyelashes02'), ('teeth', 'teeth_teeth_base'), ('tongue', 'tongue_tongue01')):
         cut_out(src, n + '.webp', size=512)
@@ -870,10 +872,11 @@ def main(only=None):
         scale = lambda a: 20000 if np.abs(a).max() < 1.6 else 16000
         store[key + '/v'] = pack(c['verts'])
         store[key + '/tint'] = np.round(np.clip(c['colors'], 0, 1) * 255).astype(np.uint8)
+        store[key + '/mat'] = q(c['matrices'] * c['size'])
         store[key + '/bones'] = q([[*a, *b] for a, b in (c['places'][n] for n in ORDER)])
         store['uv'] = np.round(c['uv'] * 65535).astype(np.uint16)
         info = dict(label=spec['label'], info=spec['info'], skin=np.median(c['colors'], 0).round(3).tolist(), outfit=spec['outfit'], scale=scale(c['verts']),
-                    age=spec['age'], shapes=list(c['shapes']), parts=[], head=float(c['head_size'] / spec['height']))
+                    age=spec['age'], sex=spec['sex'], eye=spec['eye'], shapes=list(c['shapes']), parts=[], head=float(c['head_size'] / spec['height']))
         for n, d in c['shapes'].items():
             d = d[:N_BODY]
             idx = np.nonzero(np.abs(d).max(1) > 5e-5)[0]
@@ -883,7 +886,8 @@ def main(only=None):
             t = f'{key}/{p.name}'
             store[t + '/v'], store[t + '/f'] = pack(v), np.array([a for q_ in p.f for a in q_], np.uint16 if len(v) < 65536 else np.uint32)
             store[t + '/n'], store[t + '/m'] = np.array([len(q_) for q_ in p.f], np.uint8), np.array(p.m, np.uint8)
-            info['parts'].append(dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v), image=getattr(p, 'image', '')))
+            info['parts'].append(dict(name=p.name, kind=p.kind, colors=p.colors, scale=scale(v), image=getattr(p, 'image', ''), proxy=getattr(p, 'proxy', ''), count=len(v),
+                                      rigid=getattr(p, 'rigid_from', len(v)), hairs=getattr(p, 'hairs', len(p.colors))))
             if hasattr(p, 'uv'):
                 store[t + '/uv'] = np.round(np.clip(np.asarray(p.uv), 0, 1) * 65535).astype(np.uint16)
             if getattr(p, 'moves', None):

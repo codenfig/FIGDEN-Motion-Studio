@@ -768,6 +768,61 @@ def test_real_faces():
     n = len(bpy.data.images); C.create(bpy.context, 'NIA'); assert len(bpy.data.images) == n    # pictures are shared
 
 
+def test_create_a_person():
+    """Sliders change every piece together, undo themselves exactly, and people can be saved."""
+    import json, numpy as np
+    f = fresh(); H = f.shaping; W = f.wardrobe
+    co = lambda pts: np.array([p.co for p in pts])
+    ids = [s['id'] for s in H.sliders()]; assert len(ids) >= 25
+    for key in ('ZURI', 'JABARI', 'BIBI', 'TOBI', 'AMINA'):
+        ops().add_character(person=key); r = S().character; assert H.supported(r)
+        k, body, parts = H.members(r); every = [body, *(o for o, _ in parts)]
+        assert len(every) == 1 + len(f.cast.meta()['cast'][key]['parts'])
+        before = {o.name: co(o.data.vertices) for o in every}
+        smile = co(body.data.shape_keys.key_blocks['Smile'].data) - before[body.name]
+        bones = [b.head_local.copy() for b in r.data.bones]
+        p = r.figden_pro_person
+        for i in ids:
+            for v in (1.0, -1.0):
+                setattr(p, i, v); d = np.linalg.norm(co(body.data.vertices) - before[body.name], axis=1)
+                assert .0008 < d.max() < .16, (key, i, v, d.max())
+                assert np.isfinite(d).all()
+            setattr(p, i, 0)
+        for o in every: assert np.abs(co(o.data.vertices) - before[o.name]).max() < 2e-4, (key, o.name)     # nothing left behind
+        # eyes stay behind their lids, and lashes at the eyes, whatever is done to the face
+        eye = next(o for o, i in parts if i['kind'] == 'eyes'); lash = next(o for o, i in parts if i['kind'] == 'lashes')
+        gap = lambda: np.median(np.min(np.linalg.norm(co(lash.data.vertices)[:, None] - co(eye.data.vertices)[None, ::5], axis=2), axis=1))
+        g = gap(); p.eye_gap, p.eye_size, p.width = 1, 1, 1; assert abs(gap() - g) < .003, (key, g, gap())
+        now = co(body.data.shape_keys.key_blocks['Smile'].data) - co(body.data.vertices)
+        assert np.abs(now - smile).max() < 1e-4             # expressions keep working
+        assert all((a - b.head_local).length < 1e-6 for a, b in zip(bones, r.data.bones))
+        H.surprise(r, 4); worn = sorted((o[W.TAG], tuple(o['figden_color'])) for o in W.garments(r))
+        assert ops().fit_again() == {'FINISHED'} and worn == sorted((o[W.TAG], tuple(o['figden_color'])) for o in W.garments(r))
+    # clothes really follow the body
+    ops().add_character(person='MARCO'); r = S().character
+    def wide():         # how far the sweater reaches forward at the belly
+        v = co(next(o for o in W.garments(r) if o[W.TAG] == 'MARBLE_SWEAT').data.vertices)
+        return -v[(np.abs(v[:, 0]) < .08) & (v[:, 2] > .95) & (v[:, 2] < 1.2)][:, 1].min()
+    a = wide(); r.figden_pro_person.belly = 1; ops().fit_again(); assert wide() > a + .02
+    r.figden_pro_person.height = 1.1; assert abs(r.scale.z - 1.1) < 1e-5; ops().do_motion(motion='WALK')
+    # colours
+    p = r.figden_pro_person; p.hair = 'BLONDE'; p.skin = .5; p.eyes = 'eyes_green'
+    H.reshape(r); eye = next(o for o, i in H.members(r)[2] if i['kind'] == 'eyes')
+    assert any(n.type == 'TEX_IMAGE' and n.image['figden_face'] == 'eyes_green.webp' for n in eye.material_slots[0].material.node_tree.nodes)
+    # save, add again, forget
+    S().person_name = 'Asha'; assert ops().save_person() == {'FINISHED'}; saved = H.values(r)
+    worn = [o[W.TAG] for o in W.garments(r)]
+    assert 'Asha' in H.people() and json.load(open(H.book()))['Asha']['base'] == 'MARCO'
+    assert ops().my_person(person='Asha') == {'FINISHED'}; n = S().character
+    assert n != r and H.values(n) == saved and sorted(o[W.TAG] for o in W.garments(n)) == sorted(worn)
+    assert np.abs(co(H.members(n)[1].data.vertices) - co(H.members(r)[1].data.vertices)).max() < 2e-4
+    ops().forget_person(person='Asha'); assert 'Asha' not in H.people()
+    ops().reset_person(); assert H.values(n)['height'] == 1 and not any(i in H.values(n) for i in ids)
+    del r['figden_person']; S().character = r
+    try: ops().surprise(); assert False
+    except RuntimeError as e: assert 'FIGDEN characters' in str(e)
+
+
 def test_hands_stay_out_of_the_body():
     import numpy as np
     f = fresh(); C = f.contact; sc = bpy.context.scene
@@ -822,7 +877,9 @@ def test_panels_draw_in_every_state():
     ops().add_ik(); draw()
     for key in f.motions.LIBRARY:
         pick(f, key); draw()
-    ops().add_character(person='ZURI'); draw(); S().character = r
+    ops().add_character(person='ZURI'); draw()
+    for tab in ('FACE', 'EYES', 'NOSE', 'BODY', 'COLOR'): S().person_tab = tab; draw()
+    S().character.figden_pro_person.hair = 'CUSTOM'; ops().save_person(); draw(); S().character = r
     d = tempfile.mkdtemp(); human(True)[0].name = 'Me'
     bpy.ops.wm.obj_export(filepath=d + '/me.obj', export_selected_objects=True, apply_modifiers=True)
     ops().add_pack(filepath=d + '/me.obj'); draw(); assert S().pack == 'me'; S().character = r

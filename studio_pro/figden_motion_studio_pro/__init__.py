@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 8, 0),
+    'version': (1, 9, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -24,7 +24,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        FloatVectorProperty, IntProperty, PointerProperty, StringProperty)
 from bpy.types import Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ImportHelper
-from . import (rigmap, solver, motions, moves, rigging, controls, retarget, sequence, quick,
+from . import (rigmap, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
                styles, wardrobe, cast, scenery, library)
 
 
@@ -145,6 +145,11 @@ class FIGDENPRO_Settings(PropertyGroup):
         ('PLAY', 'Play Now', 'The motion replaces the current animation and starts playing'),
         ('ADD', 'Add to Sequence', 'The motion is added after the previous one')))
     pack: EnumProperty(name='Pack', items=pack_items)
+    person_tab: EnumProperty(name='Shape', items=(
+        ('FACE', 'Face', 'Shape of the head'), ('EYES', 'Eyes', 'Eyes and eyebrows'),
+        ('NOSE', 'Nose', 'Nose, mouth and ears'), ('BODY', 'Body', 'Height and build'),
+        ('COLOR', 'Colors', 'Skin, hair and eyes')))
+    person_name: StringProperty(name='Name', default='My Person', description='Name to save this person under')
     dressed: BoolProperty(name='Dressed', default=True, description='Add characters with an outfit')
     looseness: FloatProperty(name='Looseness', default=.5, min=0, max=1.5, subtype='FACTOR',
                              description='0 is tight, 1 is baggy')
@@ -408,6 +413,39 @@ def tailoring(s):
                 fabric=None if s.fabric == 'AUTO' else s.fabric)
 
 
+def need_person(context, s):
+    rig = need_rig(context, s)
+    if not shaping.supported(rig):
+        raise ValueError('Choose one of the FIGDEN characters, added with this version')
+    return rig
+
+
+def put_on(context, rig, mesh, clothes):
+    """clothes: [style, recipe] pairs, from the skin outwards."""
+    body = wardrobe.Body(context, mesh, rig)
+    try:
+        for key, how in clothes:
+            wardrobe.wear(context, body, key, **how)
+    finally:
+        body.free()
+    wardrobe.lighten(context.scene, rig)
+
+
+def refit_all(context, s, rig):
+    worn = sorted((o for o in wardrobe.garments(rig) if wardrobe.style_of(o)),
+                  key=lambda o: wardrobe.style_of(o).order)
+    if not worn:
+        return 0
+    rigging.object_mode(context)
+    clothes = [(o[wardrobe.TAG], wardrobe.recipe(o)) for o in worn]
+    for o in worn:
+        wardrobe.take_off(rig, o)
+    put_on(context, rig, rigging.detect_character(context, rig)[0], clothes)
+    rigging.select_only(context, [rig], rig)
+    context.scene.frame_set(context.scene.frame_current)
+    return len(clothes)
+
+
 class FIGDENPRO_OT_outfit(Dressing, Operator):
     """Put on a complete outfit, made to measure. Replaces what is worn"""
     bl_idname = 'figden_pro.wear_outfit'
@@ -555,6 +593,96 @@ class FIGDENPRO_OT_character(Base, Operator):
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
         return f"{people[self.person]['label']} added"
+
+
+class FIGDENPRO_OT_surprise(Base, Operator):
+    """Make a new, believable person from this character. Click again for another one"""
+    bl_idname = 'figden_pro.surprise'
+    bl_label = 'Surprise Me'
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        shaping.surprise(rig)
+        refit_all(context, s, rig)
+        return 'New person made'
+
+
+class FIGDENPRO_OT_reset_person(Base, Operator):
+    """Back to the original face, body and colours"""
+    bl_idname = 'figden_pro.reset_person'
+    bl_label = 'Reset Person'
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        shaping.set_values(rig, {})
+        refit_all(context, s, rig)
+        return 'Original person restored'
+
+
+class FIGDENPRO_OT_fit_again(Base, Operator):
+    """Make the clothes again so they fit the new body. Their style, colour, fabric and size settings stay"""
+    bl_idname = 'figden_pro.fit_again'
+    bl_label = 'Fit Clothes to New Body'
+
+    def run(self, context, s):
+        n = refit_all(context, s, need_person(context, s))
+        return f'{n} item(s) fitted to the new body' if n else 'Nothing worn that needs fitting'
+
+
+class FIGDENPRO_OT_save_person(Base, Operator):
+    """Keep this person, with the clothes, for all your projects"""
+    bl_idname = 'figden_pro.save_person'
+    bl_label = 'Save Person'
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        name = s.person_name.strip()
+        if not name:
+            raise ValueError('Type a name first')
+        worn = sorted((o for o in wardrobe.garments(rig) if wardrobe.style_of(o)),
+                      key=lambda o: wardrobe.style_of(o).order)
+        shaping.keep(name, dict(base=rig['figden_character'], values=shaping.values(rig),
+                                clothes=[[o[wardrobe.TAG], wardrobe.recipe(o)] for o in worn]))
+        rig.name = name
+        return f'{name} saved'
+
+
+class FIGDENPRO_OT_my_person(Base, Operator):
+    """Add this person, dressed as saved"""
+    bl_idname = 'figden_pro.my_person'
+    bl_label = 'Add My Person'
+
+    person: StringProperty(options={'SKIP_SAVE'})
+
+    def run(self, context, s):
+        entry = shaping.people().get(self.person)
+        if not entry:
+            raise ValueError('That person is no longer saved')
+        rigging.object_mode(context)
+        mesh, rig = cast.create(context, entry['base'])
+        rig.name = self.person
+        s.character = rig
+        shaping.set_values(rig, entry.get('values', {}))
+        if s.dressed:
+            put_on(context, rig, mesh, [c for c in entry.get('clothes', ()) if c[0] in styles.STYLES])
+        rigging.select_only(context, [rig], rig)
+        context.scene.frame_set(context.scene.frame_start)
+        return f'{self.person} added'
+
+
+class FIGDENPRO_OT_forget_person(Base, Operator):
+    """Remove this person from the list. People already in your scenes stay"""
+    bl_idname = 'figden_pro.forget_person'
+    bl_label = 'Remove from List'
+
+    person: StringProperty(options={'SKIP_SAVE'})
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def run(self, context, s):
+        shaping.keep(self.person, None)
+        return f'{self.person} removed from the list'
 
 
 class FIGDENPRO_OT_add_pack(Base, Operator, ImportHelper):
@@ -998,6 +1126,51 @@ class FIGDENPRO_PT_cast(Tab, Panel):
             row.operator('figden_pro.auto_blink', text='Blink and Talk').talk = True
 
 
+class FIGDENPRO_PT_person(Tab, Panel):
+    bl_label = 'Create a Person'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        s = context.scene.figden_pro_settings
+        col = self.layout.column()
+        rig = chosen(context, s)[1]
+        if not shaping.supported(rig):
+            col.label(text='Add a character above, then shape it here', icon='INFO')
+            if rig and rig.get('figden_character'):
+                col.label(text='This one is from an older version')
+        else:
+            p = rig.figden_pro_person
+            row = col.row(align=True)
+            row.scale_y = 1.3
+            row.operator('figden_pro.surprise', icon='FILE_REFRESH')
+            row.operator('figden_pro.reset_person', text='', icon='LOOP_BACK')
+            col.row().prop(s, 'person_tab', expand=True)
+            sub = col.column(align=True)
+            if s.person_tab == 'COLOR':
+                sub.prop(p, 'skin', slider=True)
+                sub = col.column()
+                sub.prop(p, 'hair')
+                if p.hair == 'CUSTOM':
+                    sub.prop(p, 'hair_color', text='')
+                sub.prop(p, 'eyes')
+            else:
+                child = cast.meta()['cast'][rig['figden_character']]['age'] == 'child'
+                if s.person_tab == 'BODY':
+                    sub.prop(p, 'height', slider=True)
+                for item in shaping.sliders():
+                    if item['tab'] == s.person_tab and not (child and item['id'] in ('muscle', 'hips')):
+                        sub.prop(p, item['id'], slider=True)
+                if s.person_tab == 'BODY':
+                    col.operator('figden_pro.fit_again', icon='MOD_CLOTH')
+            row = col.row(align=True)
+            row.prop(s, 'person_name', text='')
+            row.operator('figden_pro.save_person', text='Save', icon='FILE_TICK')
+        for name in shaping.people():
+            row = col.row(align=True)
+            row.operator('figden_pro.my_person', text=name, icon='USER').person = name
+            row.operator('figden_pro.forget_person', text='', icon='X').person = name
+
+
 class FIGDENPRO_PT_mine(Tab, Panel):
     bl_label = 'My Characters and Props'
 
@@ -1261,17 +1434,18 @@ class FIGDENPRO_PT_pose(Tab, Panel):
             col.operator('figden_pro.add_ik', icon='CON_KINEMATIC')
 
 
-CLASSES = (FIGDENPRO_BoneSlot, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
+CLASSES = (FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
            FIGDENPRO_OT_quick, FIGDENPRO_OT_do_motion, FIGDENPRO_OT_outfit, FIGDENPRO_OT_wear,
            FIGDENPRO_OT_refit, FIGDENPRO_OT_fit_own, FIGDENPRO_OT_import_clothes,
            FIGDENPRO_OT_take_off, FIGDENPRO_OT_bake, FIGDENPRO_OT_character, FIGDENPRO_OT_add_pack, FIGDENPRO_OT_credit, FIGDENPRO_OT_scenery, FIGDENPRO_OT_my_character,
            FIGDENPRO_OT_remove_pack, FIGDENPRO_OT_face,
-           FIGDENPRO_OT_blink,
+           FIGDENPRO_OT_blink, FIGDENPRO_OT_surprise, FIGDENPRO_OT_reset_person, FIGDENPRO_OT_fit_again,
+           FIGDENPRO_OT_save_person, FIGDENPRO_OT_my_person, FIGDENPRO_OT_forget_person,
            FIGDENPRO_OT_edit_map, FIGDENPRO_OT_reset_map, FIGDENPRO_OT_motion, FIGDENPRO_OT_seq_add,
            FIGDENPRO_OT_seq_undo, FIGDENPRO_OT_seq_clear, FIGDENPRO_OT_retarget, FIGDENPRO_OT_import,
            FIGDENPRO_OT_action, FIGDENPRO_OT_pose_mode, FIGDENPRO_OT_key_pose, FIGDENPRO_OT_reset_pose,
            FIGDENPRO_OT_add_ik, FIGDENPRO_OT_switch, FIGDENPRO_OT_remove_ik, FIGDENPRO_PT_main,
-           FIGDENPRO_PT_mapping, FIGDENPRO_PT_cast, FIGDENPRO_PT_mine, FIGDENPRO_PT_scenery, FIGDENPRO_PT_animate, FIGDENPRO_PT_motion, FIGDENPRO_PT_quick,
+           FIGDENPRO_PT_mapping, FIGDENPRO_PT_cast, FIGDENPRO_PT_person, FIGDENPRO_PT_mine, FIGDENPRO_PT_scenery, FIGDENPRO_PT_animate, FIGDENPRO_PT_motion, FIGDENPRO_PT_quick,
            FIGDENPRO_PT_wardrobe, FIGDENPRO_PT_tailor, FIGDENPRO_PT_own, FIGDENPRO_PT_sequence, FIGDENPRO_PT_capture,
            FIGDENPRO_PT_pose)
 
@@ -1280,6 +1454,7 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.figden_pro_settings = PointerProperty(type=FIGDENPRO_Settings)
+    bpy.types.Object.figden_pro_person = PointerProperty(type=shaping.FIGDENPRO_Person)
     bpy.types.Object.figden_pro_bones = CollectionProperty(type=FIGDENPRO_BoneSlot)
     PICTURES['all'] = found = bpy.utils.previews.new()
     folder = os.path.join(os.path.dirname(__file__), 'thumbnails')
@@ -1295,6 +1470,7 @@ def unregister():
     while PICTURES:
         bpy.utils.previews.remove(PICTURES.popitem()[1])
     del bpy.types.Object.figden_pro_bones
+    del bpy.types.Object.figden_pro_person
     del bpy.types.Scene.figden_pro_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

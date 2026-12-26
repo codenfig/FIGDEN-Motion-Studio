@@ -1304,6 +1304,8 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
                     if v.co.z > base:
                         v.co.z = base + (v.co.z - base) * cut['tall']
         cl.weld(4 * mm)
+        if iron(cl.bm):
+            cl.weld(3 * mm)
         trim_edges(cl.bm, 13 * mm if style.trim else 0)
         if cut.get('collar') or cut.get('brim'):
             collar(cl, m, cut.get('collar') or cut['brim'])
@@ -1349,6 +1351,35 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
     obj['figden_color'], obj['figden_fabric'], obj['figden_physics'] = main, cloth, physics
     hide_skin(body, obj, hide)
     return obj
+
+
+def iron(bm, rounds=30):
+    """Smooth out little folds, which appear where the skin beneath is modelled very densely."""
+    first = None
+    for turn in range(rounds):
+        bm.normal_update()
+        folded = set()
+        for v in bm.verts:
+            if v.is_boundary or not v.link_faces:
+                continue
+            if min(f.normal.dot(v.normal) for f in v.link_faces) > .80:
+                continue            # flat enough: no need to look further
+            mean = Vector()
+            for f in {f for w in v.link_faces for u in w.verts for f in u.link_faces}:
+                mean += f.normal * f.calc_area()
+            if mean.length and min(f.normal.dot(mean) for f in v.link_faces) < .60 * mean.length:
+                folded.add(v)
+        if first is None:
+            first = len(folded)
+        if not folded:
+            break
+        for _ in range(2 if turn > 6 else 1):       # stubborn folds need more room
+            folded |= {e.other_vert(v) for v in folded for e in v.link_edges}
+        folded = [v for v in folded if not v.is_boundary]
+        new = [sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges) for v in folded]
+        for v, q in zip(folded, new):
+            v.co = v.co.lerp(q, .6)
+    return first or 0
 
 
 def trim_edges(bm, width):
