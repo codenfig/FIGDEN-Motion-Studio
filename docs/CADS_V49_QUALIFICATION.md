@@ -101,3 +101,7 @@
 - Baseline 43455d1c45e84041ea8da83ccc14f5afb1bab928; run 51722363602 both jobs successful, including unittest discovery and five smoke scripts.
 - Implementation 382a0096f3b982b45ca8c2a2273a03b1a4ab394c; eight synthetic tests f3d381d7cf1dbe27256fc7060132d14a401fe84e. Push workflow lookup initially empty; no new tests executed or verified in this run.
 - Strict ordered 494-frame identity, topology fingerprint, coordinate-space and finite-position checks are preparatory only. Metadata is caller supplied; provenance, calibrated units, actual production assets and identical-input solver comparisons remain unverified. Stages 1–5 remain open; no later gate advanced. No production wiring or original asset changes.
+
+## 2026-12-26: cache identity CI verification
+- Inspected HEAD 5fec4a62d74f41cc1c55d84bf158af166034cb45. [Run 51820756765](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/51820756765): static-package job 160206910552 and blender-smoke job 160206909990 succeeded. Static logs explicitly show all eight cache tests ok: complete, duplicate_cell, duplicate_frame, missing, nonfinite, reordered_ids, topology_orientation, wrong_space; 83 tests in 0.573s. Packaging, upload and five smoke scripts succeeded. No local execution claimed.
+- Production gates 1–5 remain open: original anatomical template, calibrated reference, production topology and stable identities, actual 494-frame cache, identical-input V1/V2 comparison and calibrated thresholds remain unverified. No production acceptance or wiring.
