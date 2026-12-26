@@ -1,10 +1,10 @@
-"""FIGDEN Studio Easy: rig, dress, animate, retarget and sequence characters."""
+"""FIGDEN Motion Studio Pro: rig, dress, animate, retarget and sequence characters."""
 bl_info = {
-    'name': 'FIGDEN Studio Easy',
+    'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 6, 0),
+    'version': (1, 7, 0),
     'blender': (4, 3, 0),
-    'location': '3D View > Sidebar > FIGDEN Easy',
+    'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
     'doc_url': 'https://github.com/codenfig/FIGDEN-Motion-Studio',
     'category': 'Animation',
@@ -29,7 +29,7 @@ from . import (rigmap, solver, motions, moves, rigging, controls, retarget, sequ
 
 
 # -- Settings ------------------------------------------------------------------
-class FIGDENEASY_BoneSlot(PropertyGroup):
+class FIGDENPRO_BoneSlot(PropertyGroup):
     """`name` is the body part, `bone` the bone chosen by the user."""
     bone: StringProperty(name='Bone')
 
@@ -111,7 +111,7 @@ def change_playback(self, context):
 def simplify(scene):
     """Subdivision multiplies the work of every frame: leave it to the render."""
     r = scene.render
-    fast = scene.figden_easy_settings.playback == 'FAST'
+    fast = scene.figden_pro_settings.playback == 'FAST'
     heavy = any(m.type == 'SUBSURF' and m.levels for o in scene.objects if o.type == 'MESH'
                 and rigging.find_armature(o) for m in o.modifiers)
     if fast and heavy and not r.use_simplify:
@@ -122,7 +122,7 @@ def simplify(scene):
         del scene['figden_simplify']
 
 
-class FIGDENEASY_Settings(PropertyGroup):
+class FIGDENPRO_Settings(PropertyGroup):
     playback: EnumProperty(name='Playback', update=change_playback, items=(
         ('FAST', 'Fast', 'Smooth, full-speed playback. Clothes follow the body; baked cloth '
                          'physics is shown too'),
@@ -167,6 +167,9 @@ class FIGDENEASY_Settings(PropertyGroup):
     bpm: FloatProperty(name='BPM', default=90, min=40, max=240, precision=1,
                        description='Tempo of your track. One motion beat equals one music beat')
     cycles: IntProperty(name='Repeats', default=4, min=1, max=200)
+    contact: BoolProperty(name='Keep Hands Out of Body', default=True,
+                          description='Let hands and arms rest on the body and clothes instead of sinking in. '
+                                      'Click the motion again after changing clothes')
     mirror: BoolProperty(name='Mirror', description='Swap left and right')
     travel: BoolProperty(name='Move Forward',
                          description='Walk through the scene instead of on the spot')
@@ -188,7 +191,7 @@ class Base:
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         try:
             message = self.run(context, s)
         except (ValueError, RuntimeError) as exc:
@@ -221,7 +224,7 @@ def fps_of(scene):
 def options(context, s):
     m = motions.LIBRARY[s.motion]
     return dict(cycles=s.cycles if m.loop else 1, speed=s.speed, bpm=s.bpm,
-                intensity=s.intensity, mirror=s.mirror, travel=s.travel, step=s.key_step)
+                intensity=s.intensity, contact=s.contact, mirror=s.mirror, travel=s.travel, step=s.key_step)
 
 
 def fit(context, s, start, end):
@@ -243,9 +246,9 @@ def drop_unused(action):
         bpy.data.actions.remove(action)
 
 
-class FIGDENEASY_OT_detect(Base, Operator):
+class FIGDENPRO_OT_detect(Base, Operator):
     """Use the selected mesh or rig as the character"""
-    bl_idname = 'figden_easy.detect_character'
+    bl_idname = 'figden_pro.detect_character'
     bl_label = 'Use Selected'
 
     def run(self, context, s):
@@ -261,9 +264,9 @@ class FIGDENEASY_OT_detect(Base, Operator):
                                    else 'ready to animate'))
 
 
-class FIGDENEASY_OT_rig(Base, Operator):
+class FIGDENPRO_OT_rig(Base, Operator):
     """Fit a skeleton to the mesh and bind it. The mesh should stand upright facing -Y"""
-    bl_idname = 'figden_easy.create_rig'
+    bl_idname = 'figden_pro.create_rig'
     bl_label = 'Auto-Rig Character'
 
     bind: BoolProperty(name='Bind Mesh', default=True)
@@ -291,9 +294,9 @@ def bind_report(count, repaired):
     return text + (f'; {repaired} vertices used fallback weights, check them' if repaired else '')
 
 
-class FIGDENEASY_OT_bind(Base, Operator):
+class FIGDENPRO_OT_bind(Base, Operator):
     """Bind the selected meshes (clothes, hair, body) to the character's rig"""
-    bl_idname = 'figden_easy.bind_mesh'
+    bl_idname = 'figden_pro.bind_mesh'
     bl_label = 'Bind Selected Meshes'
 
     def run(self, context, s):
@@ -318,17 +321,18 @@ def ensure_rig(context, s):
     return rig
 
 
-class FIGDENEASY_OT_quick(Base, Operator):
+class FIGDENPRO_OT_quick(Base, Operator):
     """Make a complete animation. Rigs the character first if needed, and replaces the
     current sequence"""
-    bl_idname = 'figden_easy.quick_animate'
+    bl_idname = 'figden_pro.quick_animate'
     bl_label = 'Create Animation'
 
     def run(self, context, s):
         steps = quick.parse(quick.SCRIPTS.get(s.scene, s.script), s.bpm)
         rig = ensure_rig(context, s)
         prepare(context, rig)
-        strip = quick.build(rig, steps, fps_of(context.scene), s.bpm, s.intensity, s.fade)
+        strip = quick.build(rig, steps, fps_of(context.scene), s.bpm, s.intensity, s.fade,
+                            contact=s.contact)
         context.scene.frame_start, context.scene.frame_end = 1, round(strip.frame_end)
         wardrobe.refresh(context.scene, rig)
         context.scene.frame_set(1)
@@ -339,9 +343,9 @@ class FIGDENEASY_OT_quick(Base, Operator):
 def play(context):
     """Start playback if a screen is available (there is none in background mode)."""
     scene = context.scene
-    if scene.figden_easy_settings.playback == 'FAST' and scene.sync_mode == 'NONE':
+    if scene.figden_pro_settings.playback == 'FAST' and scene.sync_mode == 'NONE':
         scene.sync_mode = 'FRAME_DROP'      # keep the right tempo even on a slow computer
-    elif scene.figden_easy_settings.playback == 'LIVE' and scene.sync_mode == 'FRAME_DROP':
+    elif scene.figden_pro_settings.playback == 'LIVE' and scene.sync_mode == 'FRAME_DROP':
         scene.sync_mode = 'NONE'            # physics needs every frame
     simplify(scene)
     screen = context.screen
@@ -349,9 +353,9 @@ def play(context):
         bpy.ops.screen.animation_play()
 
 
-class FIGDENEASY_OT_do_motion(Base, Operator):
+class FIGDENPRO_OT_do_motion(Base, Operator):
     """Click to animate the character"""
-    bl_idname = 'figden_easy.do_motion'
+    bl_idname = 'figden_pro.do_motion'
     bl_label = 'Do Motion'
 
     motion: StringProperty(options={'SKIP_SAVE'})
@@ -370,7 +374,7 @@ class FIGDENEASY_OT_do_motion(Base, Operator):
             s.category = m.category
         s.motion = m.key
         s.cycles = quick.SHORT.get(m.key, 1)    # one bow, but several steps
-        op = FIGDENEASY_OT_motion if s.click == 'PLAY' else FIGDENEASY_OT_seq_add
+        op = FIGDENPRO_OT_motion if s.click == 'PLAY' else FIGDENPRO_OT_seq_add
         message = op.run(self, context, s)
         context.scene.frame_set(context.scene.frame_start)
         play(context)
@@ -404,9 +408,9 @@ def tailoring(s):
                 fabric=None if s.fabric == 'AUTO' else s.fabric)
 
 
-class FIGDENEASY_OT_outfit(Dressing, Operator):
+class FIGDENPRO_OT_outfit(Dressing, Operator):
     """Put on a complete outfit, made to measure. Replaces what is worn"""
-    bl_idname = 'figden_easy.wear_outfit'
+    bl_idname = 'figden_pro.wear_outfit'
     bl_label = 'Wear Outfit'
 
     def dress(self, context, s, body):
@@ -419,10 +423,10 @@ class FIGDENEASY_OT_outfit(Dressing, Operator):
         return f'{name} outfit fitted'
 
 
-class FIGDENEASY_OT_wear(Dressing, Operator):
+class FIGDENPRO_OT_wear(Dressing, Operator):
     """Click to put it on, click again to take it off. It is cut to fit this character and
     goes to the right part of the body by itself"""
-    bl_idname = 'figden_easy.wear'
+    bl_idname = 'figden_pro.wear'
     bl_label = 'Wear'
 
     style: StringProperty(options={'SKIP_SAVE'})
@@ -445,9 +449,9 @@ class FIGDENEASY_OT_wear(Dressing, Operator):
         return f'{style.label} fitted'
 
 
-class FIGDENEASY_OT_refit(Dressing, Operator):
+class FIGDENPRO_OT_refit(Dressing, Operator):
     """Make everything that is worn again, with the current looseness, fabric and physics"""
-    bl_idname = 'figden_easy.refit'
+    bl_idname = 'figden_pro.refit'
     bl_label = 'Apply to Worn Clothes'
 
     def dress(self, context, s, body):
@@ -464,10 +468,10 @@ class FIGDENEASY_OT_refit(Dressing, Operator):
         return f'Refitted {len(keys)} item(s)'
 
 
-class FIGDENEASY_OT_fit_own(Dressing, Operator):
+class FIGDENPRO_OT_fit_own(Dressing, Operator):
     """Fit the selected clothing meshes to the character. Tops go to the upper body, trousers and
     skirts to the lower body, and so on"""
-    bl_idname = 'figden_easy.fit_clothing'
+    bl_idname = 'figden_pro.fit_clothing'
     bl_label = 'Fit Selected Clothing'
 
     def execute(self, context):
@@ -484,15 +488,15 @@ class FIGDENEASY_OT_fit_own(Dressing, Operator):
         return 'Fitted as: ' + ', '.join(wardrobe.TYPES[k][0].lower() for k in found)
 
 
-class FIGDENEASY_OT_import_clothes(Dressing, Operator, ImportHelper):
+class FIGDENPRO_OT_import_clothes(Dressing, Operator, ImportHelper):
     """Bring in clothing you own (FBX, OBJ, GLB or BLEND) and fit it to the character"""
-    bl_idname = 'figden_easy.import_clothing'
+    bl_idname = 'figden_pro.import_clothing'
     bl_label = 'Import Clothing File'
 
     filter_glob: StringProperty(default='*.fbx;*.obj;*.glb;*.gltf;*.blend', options={'HIDDEN'})
 
     def execute(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         mesh, rig = chosen(context, s)      # importing changes the selection
         if rig or mesh:
             s.character = rig or mesh
@@ -521,9 +525,9 @@ class FIGDENEASY_OT_import_clothes(Dressing, Operator, ImportHelper):
             f'. Not recognised: {", ".join(skipped)}' if skipped else '')
 
 
-class FIGDENEASY_OT_character(Base, Operator):
+class FIGDENPRO_OT_character(Base, Operator):
     """Add this rigged character, dressed and ready to animate"""
-    bl_idname = 'figden_easy.add_character'
+    bl_idname = 'figden_pro.add_character'
     bl_label = 'Add Character'
 
     person: StringProperty(options={'SKIP_SAVE'})
@@ -553,9 +557,9 @@ class FIGDENEASY_OT_character(Base, Operator):
         return f"{people[self.person]['label']} added"
 
 
-class FIGDENEASY_OT_add_pack(Base, Operator, ImportHelper):
+class FIGDENPRO_OT_add_pack(Base, Operator, ImportHelper):
     """Choose character or prop packs that you may use: downloaded ZIPs work as they are, and you can select several. Characters without a skeleton are rigged automatically; houses and trees become props"""
-    bl_idname = 'figden_easy.add_pack'
+    bl_idname = 'figden_pro.add_pack'
     bl_label = 'Add Character or Prop Packs'
     bl_options = {'UNDO'}
 
@@ -597,9 +601,9 @@ class FIGDENEASY_OT_add_pack(Base, Operator, ImportHelper):
         return f'{added} ready. Click one to add it, and note where each pack came from'
 
 
-class FIGDENEASY_OT_credit(Base, Operator):
+class FIGDENPRO_OT_credit(Base, Operator):
     """Note who made this pack and what its licence allows. You need this before you publish or sell"""
-    bl_idname = 'figden_easy.pack_credit'
+    bl_idname = 'figden_pro.pack_credit'
     bl_label = 'Source and Licence'
     bl_options = {'REGISTER'}
 
@@ -608,7 +612,7 @@ class FIGDENEASY_OT_credit(Base, Operator):
     licence: StringProperty(name='Licence', description='As written on the page you downloaded it from')
 
     def invoke(self, context, event):
-        known = DETAILS.get(context.scene.figden_easy_settings.pack, {}).get('credit') or {}
+        known = DETAILS.get(context.scene.figden_pro_settings.pack, {}).get('credit') or {}
         self.author, self.link, self.licence = (known.get(k, '') for k in ('author', 'link', 'licence'))
         return context.window_manager.invoke_props_dialog(self, width=420)
 
@@ -618,9 +622,9 @@ class FIGDENEASY_OT_credit(Base, Operator):
         return f'Noted for {s.pack}'
 
 
-class FIGDENEASY_OT_scenery(Base, Operator):
+class FIGDENPRO_OT_scenery(Base, Operator):
     """Add this piece of scenery behind the cast"""
-    bl_idname = 'figden_easy.add_scenery'
+    bl_idname = 'figden_pro.add_scenery'
     bl_label = 'Add Scenery'
 
     item: StringProperty(options={'SKIP_SAVE'})
@@ -639,9 +643,9 @@ class FIGDENEASY_OT_scenery(Base, Operator):
         return f'{obj.name} added. Press G to move it'
 
 
-class FIGDENEASY_OT_my_character(Base, Operator):
+class FIGDENPRO_OT_my_character(Base, Operator):
     """Add this character to the scene, rigged and ready to animate"""
-    bl_idname = 'figden_easy.add_my_character'
+    bl_idname = 'figden_pro.add_my_character'
     bl_label = 'Add My Character'
 
     pack: StringProperty(options={'SKIP_SAVE'})
@@ -659,9 +663,9 @@ class FIGDENEASY_OT_my_character(Base, Operator):
         return f'{self.person} added'
 
 
-class FIGDENEASY_OT_remove_pack(Base, Operator):
+class FIGDENPRO_OT_remove_pack(Base, Operator):
     """Remove this pack from My Characters. Your original file and characters already in scenes stay"""
-    bl_idname = 'figden_easy.remove_pack'
+    bl_idname = 'figden_pro.remove_pack'
     bl_label = 'Remove Pack from List'
     bl_options = {'REGISTER'}
 
@@ -677,9 +681,9 @@ class FIGDENEASY_OT_remove_pack(Base, Operator):
         return f'{pack} removed from the list'
 
 
-class FIGDENEASY_OT_face(Base, Operator):
+class FIGDENPRO_OT_face(Base, Operator):
     """Change the face, and key it at the current frame when Auto Keying is on"""
-    bl_idname = 'figden_easy.set_face'
+    bl_idname = 'figden_pro.set_face'
     bl_label = 'Set Face'
 
     face: StringProperty(options={'SKIP_SAVE'})
@@ -691,9 +695,9 @@ class FIGDENEASY_OT_face(Base, Operator):
         cast.set_face(need_rig(context, s), self.face, context.scene.frame_current if key else None)
 
 
-class FIGDENEASY_OT_blink(Base, Operator):
+class FIGDENPRO_OT_blink(Base, Operator):
     """Add natural blinking over the whole animation"""
-    bl_idname = 'figden_easy.auto_blink'
+    bl_idname = 'figden_pro.auto_blink'
     bl_label = 'Auto Blink'
 
     talk: BoolProperty(name='Talking Mouth', options={'SKIP_SAVE'})
@@ -705,9 +709,9 @@ class FIGDENEASY_OT_blink(Base, Operator):
         return f'{n} blinks added'
 
 
-class FIGDENEASY_OT_take_off(Base, Operator):
+class FIGDENPRO_OT_take_off(Base, Operator):
     """Remove this garment. Clothing you made yourself is kept, but let go"""
-    bl_idname = 'figden_easy.take_off'
+    bl_idname = 'figden_pro.take_off'
     bl_label = 'Take Off'
 
     garment: StringProperty()
@@ -722,10 +726,10 @@ class FIGDENEASY_OT_take_off(Base, Operator):
         wardrobe.lighten(context.scene, rig)
 
 
-class FIGDENEASY_OT_bake(Base, Operator):
+class FIGDENPRO_OT_bake(Base, Operator):
     """Calculate the cloth for the whole animation, so it plays smoothly and renders right.
     Blender is busy until it finishes"""
-    bl_idname = 'figden_easy.bake_cloth'
+    bl_idname = 'figden_pro.bake_cloth'
     bl_label = 'Bake Cloth Physics'
 
     def run(self, context, s):
@@ -734,32 +738,32 @@ class FIGDENEASY_OT_bake(Base, Operator):
         return f'Baked {n} garment(s)'
 
 
-class FIGDENEASY_OT_edit_map(Base, Operator):
+class FIGDENPRO_OT_edit_map(Base, Operator):
     """List the body parts so that wrong or missing bones can be corrected"""
-    bl_idname = 'figden_easy.edit_mapping'
+    bl_idname = 'figden_pro.edit_mapping'
     bl_label = 'Edit Bone Mapping'
 
     def run(self, context, s):
         rig = need_rig(context, s)
         found = rigmap.get_map(rig)
-        rig.figden_easy_bones.clear()
+        rig.figden_pro_bones.clear()
         for slot in rigmap.SLOTS:
-            item = rig.figden_easy_bones.add()
+            item = rig.figden_pro_bones.add()
             item.name, item.bone = slot, found.get(slot, '')
 
 
-class FIGDENEASY_OT_reset_map(Base, Operator):
+class FIGDENPRO_OT_reset_map(Base, Operator):
     """Forget manual corrections and recognise the bones automatically"""
-    bl_idname = 'figden_easy.reset_mapping'
+    bl_idname = 'figden_pro.reset_mapping'
     bl_label = 'Back to Automatic'
 
     def run(self, context, s):
-        need_rig(context, s).figden_easy_bones.clear()
+        need_rig(context, s).figden_pro_bones.clear()
 
 
-class FIGDENEASY_OT_motion(Base, Operator):
+class FIGDENPRO_OT_motion(Base, Operator):
     """Animate the character with this motion"""
-    bl_idname = 'figden_easy.apply_motion'
+    bl_idname = 'figden_pro.apply_motion'
     bl_label = 'Apply Motion'
 
     def run(self, context, s):
@@ -776,9 +780,9 @@ class FIGDENEASY_OT_motion(Base, Operator):
                 f'{round(action.frame_range[1] - action.frame_range[0])} frames')
 
 
-class FIGDENEASY_OT_seq_add(Base, Operator):
+class FIGDENPRO_OT_seq_add(Base, Operator):
     """Add this motion to the end of the sequence. It continues from the last position"""
-    bl_idname = 'figden_easy.sequence_add'
+    bl_idname = 'figden_pro.sequence_add'
     bl_label = 'Add to Sequence'
 
     def run(self, context, s):
@@ -790,9 +794,9 @@ class FIGDENEASY_OT_seq_add(Base, Operator):
         return f'{strip.name}: frames {round(strip.frame_start)} to {round(strip.frame_end)}'
 
 
-class FIGDENEASY_OT_seq_undo(Base, Operator):
+class FIGDENPRO_OT_seq_undo(Base, Operator):
     """Remove the last clip"""
-    bl_idname = 'figden_easy.sequence_remove'
+    bl_idname = 'figden_pro.sequence_remove'
     bl_label = 'Remove Last'
 
     def run(self, context, s):
@@ -804,18 +808,18 @@ class FIGDENEASY_OT_seq_undo(Base, Operator):
             fit(context, s, 1, strip.frame_end)
 
 
-class FIGDENEASY_OT_seq_clear(Base, Operator):
+class FIGDENPRO_OT_seq_clear(Base, Operator):
     """Remove every clip in the sequence"""
-    bl_idname = 'figden_easy.sequence_clear'
+    bl_idname = 'figden_pro.sequence_clear'
     bl_label = 'Clear'
 
     def run(self, context, s):
         return f'Removed {sequence.clear(need_rig(context, s))} clip(s)'
 
 
-class FIGDENEASY_OT_retarget(Base, Operator):
+class FIGDENPRO_OT_retarget(Base, Operator):
     """Copy the source rig's animation onto the character"""
-    bl_idname = 'figden_easy.retarget'
+    bl_idname = 'figden_pro.retarget'
     bl_label = 'Copy Animation'
 
     def run(self, context, s):
@@ -828,9 +832,9 @@ class FIGDENEASY_OT_retarget(Base, Operator):
         return f'Copied {round(action.frame_range[1])} frames'
 
 
-class FIGDENEASY_OT_import(Base, Operator, ImportHelper):
+class FIGDENPRO_OT_import(Base, Operator, ImportHelper):
     """Import motion capture and copy it onto the character"""
-    bl_idname = 'figden_easy.import_motion'
+    bl_idname = 'figden_pro.import_motion'
     bl_label = 'Import BVH / FBX'
 
     filter_glob: StringProperty(default='*.bvh;*.fbx', options={'HIDDEN'})
@@ -851,9 +855,9 @@ class FIGDENEASY_OT_import(Base, Operator, ImportHelper):
         return f'Imported {round(action.frame_range[1])} frames'
 
 
-class FIGDENEASY_OT_action(Base, Operator):
+class FIGDENPRO_OT_action(Base, Operator):
     """Assign an Action from this file. Its bone names must match this rig"""
-    bl_idname = 'figden_easy.apply_action'
+    bl_idname = 'figden_pro.apply_action'
     bl_label = 'Assign Action'
 
     def run(self, context, s):
@@ -864,9 +868,9 @@ class FIGDENEASY_OT_action(Base, Operator):
         fit(context, s, *s.action.frame_range)
 
 
-class FIGDENEASY_OT_pose_mode(Base, Operator):
+class FIGDENPRO_OT_pose_mode(Base, Operator):
     """Select the rig and start posing"""
-    bl_idname = 'figden_easy.pose_mode'
+    bl_idname = 'figden_pro.pose_mode'
     bl_label = 'Pose Mode'
 
     def run(self, context, s):
@@ -875,9 +879,9 @@ class FIGDENEASY_OT_pose_mode(Base, Operator):
         bpy.ops.object.mode_set(mode='POSE')
 
 
-class FIGDENEASY_OT_key_pose(Base, Operator):
+class FIGDENPRO_OT_key_pose(Base, Operator):
     """Key every bone at the current frame"""
-    bl_idname = 'figden_easy.key_pose'
+    bl_idname = 'figden_pro.key_pose'
     bl_label = 'Key Full Pose'
 
     def run(self, context, s):
@@ -890,9 +894,9 @@ class FIGDENEASY_OT_key_pose(Base, Operator):
         return f'Keyed {len(rig.pose.bones)} bones at frame {frame}'
 
 
-class FIGDENEASY_OT_reset_pose(Base, Operator):
+class FIGDENPRO_OT_reset_pose(Base, Operator):
     """Detach the current Action and return every bone to its rest pose"""
-    bl_idname = 'figden_easy.reset_pose'
+    bl_idname = 'figden_pro.reset_pose'
     bl_label = 'Reset Pose'
 
     def run(self, context, s):
@@ -903,9 +907,9 @@ class FIGDENEASY_OT_reset_pose(Base, Operator):
             pb.matrix_basis.identity()
 
 
-class FIGDENEASY_OT_add_ik(Base, Operator):
+class FIGDENPRO_OT_add_ik(Base, Operator):
     """Add IK handles for hands and feet, with elbow and knee pointers"""
-    bl_idname = 'figden_easy.add_ik'
+    bl_idname = 'figden_pro.add_ik'
     bl_label = 'Add IK Controls'
 
     def run(self, context, s):
@@ -913,9 +917,9 @@ class FIGDENEASY_OT_add_ik(Base, Operator):
         return 'IK controls added'
 
 
-class FIGDENEASY_OT_switch(Base, Operator):
+class FIGDENPRO_OT_switch(Base, Operator):
     """Switch between IK and FK while keeping the current pose"""
-    bl_idname = 'figden_easy.switch_ik'
+    bl_idname = 'figden_pro.switch_ik'
     bl_label = 'Switch IK / FK'
 
     ik: BoolProperty(name='IK')
@@ -925,9 +929,9 @@ class FIGDENEASY_OT_switch(Base, Operator):
         (controls.to_ik if self.ik else controls.to_fk)(context, rig)
 
 
-class FIGDENEASY_OT_remove_ik(Base, Operator):
+class FIGDENPRO_OT_remove_ik(Base, Operator):
     """Remove the IK controls and keep the pose"""
-    bl_idname = 'figden_easy.remove_ik'
+    bl_idname = 'figden_pro.remove_ik'
     bl_label = 'Remove IK'
 
     def run(self, context, s):
@@ -938,19 +942,19 @@ class FIGDENEASY_OT_remove_ik(Base, Operator):
 class Tab:
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'FIGDEN Easy'
+    bl_category = 'FIGDEN Studio'
 
 
-class FIGDENEASY_PT_main(Tab, Panel):
+class FIGDENPRO_PT_main(Tab, Panel):
     bl_label = 'Character'
-    bl_idname = 'FIGDENEASY_PT_main'
+    bl_idname = 'FIGDENPRO_PT_main'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         row = col.row(align=True)
         row.prop(s, 'character', text='')
-        row.operator('figden_easy.detect_character', text='', icon='EYEDROPPER')
+        row.operator('figden_pro.detect_character', text='', icon='EYEDROPPER')
         mesh, rig = chosen(context, s)
         if rig:
             missing = rigmap.missing_slots(rigmap.get_map(rig))
@@ -958,22 +962,22 @@ class FIGDENEASY_PT_main(Tab, Panel):
                 col.label(text=f'{len(missing)} body parts not recognised', icon='ERROR')
             else:
                 col.label(text=f'{rig.name}: ready', icon='CHECKMARK')
-            col.operator('figden_easy.bind_mesh', icon='MOD_ARMATURE')
+            col.operator('figden_pro.bind_mesh', icon='MOD_ARMATURE')
         elif mesh:
             col.label(text=f'{mesh.name}: no rig yet', icon='INFO')
             big = col.column()
             big.scale_y = 1.4
-            big.operator('figden_easy.create_rig', icon='ARMATURE_DATA')
+            big.operator('figden_pro.create_rig', icon='ARMATURE_DATA')
         else:
             col.label(text='Select a character', icon='INFO')
 
 
-class FIGDENEASY_PT_cast(Tab, Panel):
+class FIGDENPRO_PT_cast(Tab, Panel):
     bl_label = 'Characters'
-    bl_idname = 'FIGDENEASY_PT_cast'
+    bl_idname = 'FIGDENPRO_PT_cast'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
         for key, info in cast.meta().get('cast', {}).items():
@@ -981,34 +985,34 @@ class FIGDENEASY_PT_cast(Tab, Panel):
             icon = picture('CAST_' + key)
             if icon:
                 cell.template_icon(icon_value=icon, scale=5)
-            cell.operator('figden_easy.add_character', text=info['label']).person = key
+            cell.operator('figden_pro.add_character', text=info['label']).person = key
         col.prop(s, 'dressed')
         rig = chosen(context, s)[1]
         if rig and rig.get('figden_character'):
             col.label(text='Face')
             grid = col.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
             for key, label, _ in cast.FACES:
-                grid.operator('figden_easy.set_face', text=label).face = key
+                grid.operator('figden_pro.set_face', text=label).face = key
             row = col.row(align=True)
-            row.operator('figden_easy.auto_blink').talk = False
-            row.operator('figden_easy.auto_blink', text='Blink and Talk').talk = True
+            row.operator('figden_pro.auto_blink').talk = False
+            row.operator('figden_pro.auto_blink', text='Blink and Talk').talk = True
 
 
-class FIGDENEASY_PT_mine(Tab, Panel):
+class FIGDENPRO_PT_mine(Tab, Panel):
     bl_label = 'My Characters and Props'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
-        col.operator('figden_easy.add_pack', icon='IMPORT')
+        col.operator('figden_pro.add_pack', icon='IMPORT')
         if not LIBRARY:
             col.label(text='ZIP, RAR, FBX, GLB, OBJ or BLEND')
             return
         row = col.row(align=True)
         row.prop(s, 'pack', text='')
-        row.operator('figden_easy.remove_pack', text='', icon='X')
+        row.operator('figden_pro.remove_pack', text='', icon='X')
         licence = ((DETAILS.get(s.pack) or {}).get('credit') or {}).get('licence')
-        col.operator('figden_easy.pack_credit', text=f'Licence: {licence}' if licence else 'Licence not noted yet',
+        col.operator('figden_pro.pack_credit', text=f'Licence: {licence}' if licence else 'Licence not noted yet',
                      icon='CHECKMARK' if licence else 'ERROR')
         pictures = PICTURES.get('mine')
         grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True, align=True)
@@ -1018,11 +1022,11 @@ class FIGDENEASY_PT_mine(Tab, Panel):
             icon = pictures[key].icon_id if pictures is not None and key in pictures else 0
             if icon:
                 cell.template_icon(icon_value=icon, scale=4.5)
-            op = cell.operator('figden_easy.add_my_character', text=name)
+            op = cell.operator('figden_pro.add_my_character', text=name)
             op.pack, op.person = s.pack, name
 
 
-class FIGDENEASY_PT_scenery(Tab, Panel):
+class FIGDENPRO_PT_scenery(Tab, Panel):
     bl_label = 'Scenery'
     bl_options = {'DEFAULT_CLOSED'}
 
@@ -1033,15 +1037,15 @@ class FIGDENEASY_PT_scenery(Tab, Panel):
             icon = picture('SCENE_' + key)
             if icon:
                 cell.template_icon(icon_value=icon, scale=4)
-            cell.operator('figden_easy.add_scenery', text=label).item = key
+            cell.operator('figden_pro.add_scenery', text=label).item = key
 
 
-class FIGDENEASY_PT_animate(Tab, Panel):
-    bl_idname = 'FIGDENEASY_PT_animate'
+class FIGDENPRO_PT_animate(Tab, Panel):
+    bl_idname = 'FIGDENPRO_PT_animate'
     bl_label = 'Animate'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         col.row().prop(s, 'click', expand=True)
         col.row().prop(s, 'playback', expand=True)
@@ -1051,35 +1055,36 @@ class FIGDENEASY_PT_animate(Tab, Panel):
         grid.scale_y = 1.25
         for m in motions.LIBRARY.values():
             if m.category == s.category:
-                grid.operator('figden_easy.do_motion', text=m.label).motion = m.key
+                grid.operator('figden_pro.do_motion', text=m.label).motion = m.key
         col.operator('screen.animation_play', text='Play / Stop', icon='PLAY')
 
 
-class FIGDENEASY_PT_motion(Tab, Panel):
+class FIGDENPRO_PT_motion(Tab, Panel):
     bl_label = 'Motion Settings'
-    bl_parent_id = 'FIGDENEASY_PT_animate'
+    bl_parent_id = 'FIGDENPRO_PT_animate'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         sub = self.layout.column(align=True)
         sub.prop(s, 'intensity', slider=True)
         sub.prop(s, 'bpm', text='Music BPM')
         sub.prop(s, 'cycles')
         sub.prop(s, 'key_step')
         col = self.layout.column()
+        col.prop(s, 'contact')
         row = col.row()
         row.prop(s, 'mirror')
         row.prop(s, 'travel')
         col.prop(s, 'fit_timeline')
-        col.operator('figden_easy.apply_motion', text='Apply Again', icon='FILE_REFRESH')
+        col.operator('figden_pro.apply_motion', text='Apply Again', icon='FILE_REFRESH')
 
 
-class FIGDENEASY_PT_quick(Tab, Panel):
+class FIGDENPRO_PT_quick(Tab, Panel):
     bl_label = 'Ready-Made Scenes'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         col.prop(s, 'scene', text='')
         if s.scene == 'CUSTOM':
@@ -1089,15 +1094,15 @@ class FIGDENEASY_PT_quick(Tab, Panel):
             col.label(text=quick.SCRIPTS[s.scene])
         big = col.column()
         big.scale_y = 1.5
-        big.operator('figden_easy.quick_animate', icon='PLAY')
+        big.operator('figden_pro.quick_animate', icon='PLAY')
 
 
-class FIGDENEASY_PT_wardrobe(Tab, Panel):
-    bl_idname = 'FIGDENEASY_PT_wardrobe'
+class FIGDENPRO_PT_wardrobe(Tab, Panel):
+    bl_idname = 'FIGDENPRO_PT_wardrobe'
     bl_label = 'Wardrobe'
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         rig = chosen(context, s)[1]
         worn = wardrobe.garments(rig) if rig else []
         on = {o[wardrobe.TAG] for o in worn}
@@ -1107,7 +1112,7 @@ class FIGDENEASY_PT_wardrobe(Tab, Panel):
         row.prop(s, 'who', expand=True)
         row = col.row(align=True)
         row.prop(s, 'outfit', text='')
-        row.operator('figden_easy.wear_outfit', text='Wear Outfit', icon='MOD_CLOTH')
+        row.operator('figden_pro.wear_outfit', text='Wear Outfit', icon='MOD_CLOTH')
         col.grid_flow(columns=3, align=True).prop(s, 'part', expand=True)
         grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
         for style in styles.listing(s.part, s.who):
@@ -1115,7 +1120,7 @@ class FIGDENEASY_PT_wardrobe(Tab, Panel):
             icon = picture(style.key)
             if icon:
                 cell.template_icon(icon_value=icon, scale=4.2)
-            cell.operator('figden_easy.wear', text=style.label,
+            cell.operator('figden_pro.wear', text=style.label,
                           depress=style.key in on).style = style.key
         if worn:
             box = col.box().column(align=True)
@@ -1123,19 +1128,19 @@ class FIGDENEASY_PT_wardrobe(Tab, Panel):
                 row = box.row(align=True)
                 style = wardrobe.style_of(o)
                 row.label(text=style.label if style else o.name, icon='MATCLOTH')
-                row.operator('figden_easy.take_off', text='', icon='X').garment = o.name
-            box.operator('figden_easy.take_off', text='Take Everything Off').garment = ''
+                row.operator('figden_pro.take_off', text='', icon='X').garment = o.name
+            box.operator('figden_pro.take_off', text='Take Everything Off').garment = ''
         if any(wardrobe.cloth_modifier(o) for o in worn):
-            col.operator('figden_easy.bake_cloth', icon='PHYSICS')
+            col.operator('figden_pro.bake_cloth', icon='PHYSICS')
 
 
-class FIGDENEASY_PT_tailor(Tab, Panel):
+class FIGDENPRO_PT_tailor(Tab, Panel):
     bl_label = 'Fit, Color and Fabric'
-    bl_parent_id = 'FIGDENEASY_PT_wardrobe'
+    bl_parent_id = 'FIGDENPRO_PT_wardrobe'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         col.prop(s, 'physics')
         sub = col.column(align=True)
@@ -1147,53 +1152,53 @@ class FIGDENEASY_PT_tailor(Tab, Panel):
         sub = row.row()
         sub.active = s.own_color
         sub.prop(s, 'color', text='')
-        col.operator('figden_easy.refit', icon='FILE_REFRESH')
+        col.operator('figden_pro.refit', icon='FILE_REFRESH')
 
 
-class FIGDENEASY_PT_own(Tab, Panel):
+class FIGDENPRO_PT_own(Tab, Panel):
     bl_label = 'My Own Clothing'
-    bl_parent_id = 'FIGDENEASY_PT_wardrobe'
+    bl_parent_id = 'FIGDENPRO_PT_wardrobe'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
         col.prop(s, 'own_type', text='')
         col.prop(s, 'resize')
-        col.operator('figden_easy.import_clothing', icon='IMPORT')
-        col.operator('figden_easy.fit_clothing', icon='MOD_SHRINKWRAP')
+        col.operator('figden_pro.import_clothing', icon='IMPORT')
+        col.operator('figden_pro.fit_clothing', icon='MOD_SHRINKWRAP')
 
 
-class FIGDENEASY_PT_mapping(Tab, Panel):
+class FIGDENPRO_PT_mapping(Tab, Panel):
     bl_label = 'Bone Mapping'
-    bl_parent_id = 'FIGDENEASY_PT_main'
+    bl_parent_id = 'FIGDENPRO_PT_main'
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def poll(cls, context):
-        return chosen(context, context.scene.figden_easy_settings)[1] is not None
+        return chosen(context, context.scene.figden_pro_settings)[1] is not None
 
     def draw(self, context):
-        rig = chosen(context, context.scene.figden_easy_settings)[1]
+        rig = chosen(context, context.scene.figden_pro_settings)[1]
         col = self.layout.column(align=True)
-        if not rig.figden_easy_bones:
-            col.operator('figden_easy.edit_mapping', icon='BONE_DATA')
+        if not rig.figden_pro_bones:
+            col.operator('figden_pro.edit_mapping', icon='BONE_DATA')
             return
-        for item in rig.figden_easy_bones:
+        for item in rig.figden_pro_bones:
             row = col.split(factor=.38, align=True)
             optional = item.name in rigmap.OPTIONAL
             row.label(text=item.name.replace('_', ' ').capitalize(),
                       icon='NONE' if item.bone or optional else 'ERROR')
             row.prop_search(item, 'bone', rig.data, 'bones', text='')
-        col.operator('figden_easy.reset_mapping', icon='LOOP_BACK')
+        col.operator('figden_pro.reset_mapping', icon='LOOP_BACK')
 
 
-class FIGDENEASY_PT_sequence(Tab, Panel):
+class FIGDENPRO_PT_sequence(Tab, Panel):
     bl_label = 'Sequence'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         rig = chosen(context, s)[1]
         col = self.layout.column()
         strips = sorted((x for t in sequence.tracks(rig) for x in t.strips),
@@ -1204,78 +1209,78 @@ class FIGDENEASY_PT_sequence(Tab, Panel):
         if not strips:
             col.label(text='Add motions to build a sequence')
         col.prop(s, 'fade')
-        col.operator('figden_easy.sequence_add', text='Add Last Motion Again', icon='ADD')
+        col.operator('figden_pro.sequence_add', text='Add Last Motion Again', icon='ADD')
         if strips:
             if rig.animation_data.action:
                 col.label(text='Hidden by the active Action', icon='ERROR')
-                col.operator('figden_easy.reset_pose', text='Show Sequence', icon='HIDE_OFF')
+                col.operator('figden_pro.reset_pose', text='Show Sequence', icon='HIDE_OFF')
             row = col.row(align=True)
-            row.operator('figden_easy.sequence_remove', icon='REMOVE')
-            row.operator('figden_easy.sequence_clear', icon='TRASH')
+            row.operator('figden_pro.sequence_remove', icon='REMOVE')
+            row.operator('figden_pro.sequence_clear', icon='TRASH')
 
 
-class FIGDENEASY_PT_capture(Tab, Panel):
+class FIGDENPRO_PT_capture(Tab, Panel):
     bl_label = 'Motion Capture'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        s = context.scene.figden_easy_settings
+        s = context.scene.figden_pro_settings
         col = self.layout.column()
-        col.operator('figden_easy.import_motion', icon='IMPORT')
+        col.operator('figden_pro.import_motion', icon='IMPORT')
         row = col.row()
         row.prop(s, 'in_place')
         row.prop(s, 'keep_source')
         col.separator()
         col.label(text='From a rig in this scene')
         col.prop(s, 'source', text='')
-        col.operator('figden_easy.retarget', icon='COPYDOWN')
+        col.operator('figden_pro.retarget', icon='COPYDOWN')
         col.separator()
         col.label(text='From an Action in this file')
         col.prop(s, 'action', text='')
-        col.operator('figden_easy.apply_action', icon='ACTION')
+        col.operator('figden_pro.apply_action', icon='ACTION')
 
 
-class FIGDENEASY_PT_pose(Tab, Panel):
+class FIGDENPRO_PT_pose(Tab, Panel):
     bl_label = 'Pose and IK'
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        rig = chosen(context, context.scene.figden_easy_settings)[1]
+        rig = chosen(context, context.scene.figden_pro_settings)[1]
         col = self.layout.column()
         row = col.row(align=True)
-        row.operator('figden_easy.pose_mode', icon='POSE_HLT')
-        row.operator('figden_easy.reset_pose', icon='LOOP_BACK')
-        col.operator('figden_easy.key_pose', icon='KEY_HLT')
+        row.operator('figden_pro.pose_mode', icon='POSE_HLT')
+        row.operator('figden_pro.reset_pose', icon='LOOP_BACK')
+        col.operator('figden_pro.key_pose', icon='KEY_HLT')
         col.separator()
         if rig and controls.has_ik(rig):
             row = col.row(align=True)
-            row.operator('figden_easy.switch_ik', text='Use IK').ik = True
-            row.operator('figden_easy.switch_ik', text='Use FK').ik = False
-            col.operator('figden_easy.remove_ik', icon='X')
+            row.operator('figden_pro.switch_ik', text='Use IK').ik = True
+            row.operator('figden_pro.switch_ik', text='Use FK').ik = False
+            col.operator('figden_pro.remove_ik', icon='X')
         else:
-            col.operator('figden_easy.add_ik', icon='CON_KINEMATIC')
+            col.operator('figden_pro.add_ik', icon='CON_KINEMATIC')
 
 
-CLASSES = (FIGDENEASY_BoneSlot, FIGDENEASY_Settings, FIGDENEASY_OT_detect, FIGDENEASY_OT_rig, FIGDENEASY_OT_bind,
-           FIGDENEASY_OT_quick, FIGDENEASY_OT_do_motion, FIGDENEASY_OT_outfit, FIGDENEASY_OT_wear,
-           FIGDENEASY_OT_refit, FIGDENEASY_OT_fit_own, FIGDENEASY_OT_import_clothes,
-           FIGDENEASY_OT_take_off, FIGDENEASY_OT_bake, FIGDENEASY_OT_character, FIGDENEASY_OT_add_pack, FIGDENEASY_OT_credit, FIGDENEASY_OT_scenery, FIGDENEASY_OT_my_character,
-           FIGDENEASY_OT_remove_pack, FIGDENEASY_OT_face,
-           FIGDENEASY_OT_blink,
-           FIGDENEASY_OT_edit_map, FIGDENEASY_OT_reset_map, FIGDENEASY_OT_motion, FIGDENEASY_OT_seq_add,
-           FIGDENEASY_OT_seq_undo, FIGDENEASY_OT_seq_clear, FIGDENEASY_OT_retarget, FIGDENEASY_OT_import,
-           FIGDENEASY_OT_action, FIGDENEASY_OT_pose_mode, FIGDENEASY_OT_key_pose, FIGDENEASY_OT_reset_pose,
-           FIGDENEASY_OT_add_ik, FIGDENEASY_OT_switch, FIGDENEASY_OT_remove_ik, FIGDENEASY_PT_main,
-           FIGDENEASY_PT_mapping, FIGDENEASY_PT_cast, FIGDENEASY_PT_mine, FIGDENEASY_PT_scenery, FIGDENEASY_PT_animate, FIGDENEASY_PT_motion, FIGDENEASY_PT_quick,
-           FIGDENEASY_PT_wardrobe, FIGDENEASY_PT_tailor, FIGDENEASY_PT_own, FIGDENEASY_PT_sequence, FIGDENEASY_PT_capture,
-           FIGDENEASY_PT_pose)
+CLASSES = (FIGDENPRO_BoneSlot, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
+           FIGDENPRO_OT_quick, FIGDENPRO_OT_do_motion, FIGDENPRO_OT_outfit, FIGDENPRO_OT_wear,
+           FIGDENPRO_OT_refit, FIGDENPRO_OT_fit_own, FIGDENPRO_OT_import_clothes,
+           FIGDENPRO_OT_take_off, FIGDENPRO_OT_bake, FIGDENPRO_OT_character, FIGDENPRO_OT_add_pack, FIGDENPRO_OT_credit, FIGDENPRO_OT_scenery, FIGDENPRO_OT_my_character,
+           FIGDENPRO_OT_remove_pack, FIGDENPRO_OT_face,
+           FIGDENPRO_OT_blink,
+           FIGDENPRO_OT_edit_map, FIGDENPRO_OT_reset_map, FIGDENPRO_OT_motion, FIGDENPRO_OT_seq_add,
+           FIGDENPRO_OT_seq_undo, FIGDENPRO_OT_seq_clear, FIGDENPRO_OT_retarget, FIGDENPRO_OT_import,
+           FIGDENPRO_OT_action, FIGDENPRO_OT_pose_mode, FIGDENPRO_OT_key_pose, FIGDENPRO_OT_reset_pose,
+           FIGDENPRO_OT_add_ik, FIGDENPRO_OT_switch, FIGDENPRO_OT_remove_ik, FIGDENPRO_PT_main,
+           FIGDENPRO_PT_mapping, FIGDENPRO_PT_cast, FIGDENPRO_PT_mine, FIGDENPRO_PT_scenery, FIGDENPRO_PT_animate, FIGDENPRO_PT_motion, FIGDENPRO_PT_quick,
+           FIGDENPRO_PT_wardrobe, FIGDENPRO_PT_tailor, FIGDENPRO_PT_own, FIGDENPRO_PT_sequence, FIGDENPRO_PT_capture,
+           FIGDENPRO_PT_pose)
 
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.figden_easy_settings = PointerProperty(type=FIGDENEASY_Settings)
-    bpy.types.Object.figden_easy_bones = CollectionProperty(type=FIGDENEASY_BoneSlot)
+    bpy.types.Scene.figden_pro_settings = PointerProperty(type=FIGDENPRO_Settings)
+    bpy.types.Object.figden_pro_bones = CollectionProperty(type=FIGDENPRO_BoneSlot)
     PICTURES['all'] = found = bpy.utils.previews.new()
     folder = os.path.join(os.path.dirname(__file__), 'thumbnails')
     for key in [*styles.STYLES, *('CAST_' + k for k in cast.meta().get('cast', {})),
@@ -1289,7 +1294,7 @@ def register():
 def unregister():
     while PICTURES:
         bpy.utils.previews.remove(PICTURES.popitem()[1])
-    del bpy.types.Object.figden_easy_bones
-    del bpy.types.Scene.figden_easy_settings
+    del bpy.types.Object.figden_pro_bones
+    del bpy.types.Scene.figden_pro_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

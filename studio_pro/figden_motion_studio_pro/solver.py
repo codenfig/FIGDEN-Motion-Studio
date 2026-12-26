@@ -9,6 +9,7 @@ import re
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+from .contact import clear_arms
 from .rigmap import SIDES, body_axes, check_rig, find_fingers, split_side
 
 DOWN = Vector((0, 0, -1))
@@ -113,6 +114,8 @@ def mean_turn(turns, weights):
 
 class Skeleton:
     """Rest-pose measurements of a rig, plus conversion from body space to bones."""
+    body = None         # set to keep the hands out of the character's own body
+
     def __init__(self, rig):
         self.rig = rig
         self.map = check_rig(rig)
@@ -295,11 +298,17 @@ class Skeleton:
             C = D[f'clavicle.{s}'] if f'clavicle.{s}' in H else D['chest']
             shoulders[s] = (pos['chest'] + D['chest'] @ (joint - H['chest'])
                             + C @ (H[f'upper_arm.{s}'] - joint))
+        joints = {'hips': H['hips'] + shift, 'chest': pos['chest'], 'head': neck}
+        for s in SIDES:
+            hip = joints[f'thigh.{s}'] = H['hips'] + shift + D['hips'] @ (H[f'thigh.{s}'] - H['hips'])
+            joints[f'shin.{s}'] = hip - D[f'thigh.{s}'].col[2] * self.leg[s][0]
         origin = dict(shoulders, chest=(shoulders['L'] + shoulders['R']) / 2, head=neck)
         for s in SIDES:
             tries = [self._arm(a[s], s, D, origin) for a in arms or [pose.arm]]
             for part, turns in zip(('upper_arm', 'forearm', 'hand'), zip(*tries)):
                 D[f'{part}.{s}'] = turns[0] if len(turns) == 1 else mean_turn(turns, weights)
+        if self.body:
+            clear_arms(self.body, D, joints, shoulders, self.arm, pose.curl)
         for slot, c in self.canon.items():
             D[slot] = D[slot] @ c
         D['curl'] = pose.curl

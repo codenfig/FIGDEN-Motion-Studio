@@ -1681,7 +1681,7 @@ def show_physics(scene, worn):
     Calculating it while playing is far slower than real time, and a render that starts in the
     middle of an animation would leave clothes that are not baked behind.
     """
-    live = scene.figden_easy_settings.playback == 'LIVE'
+    live = scene.figden_pro_settings.playback == 'LIVE'
     for o in worn:
         m = cloth_modifier(o)
         if m:
@@ -1705,7 +1705,7 @@ def lighten(scene, rig):
     One mask replaces a mask per garment, fabric is shown without its thickness, and the
     collision body rests until physics is wanted.
     """
-    fast = scene.figden_easy_settings.playback == 'FAST'
+    fast = scene.figden_pro_settings.playback == 'FAST'
     worn = garments(rig)
     for o in worn:
         for m in o.modifiers:

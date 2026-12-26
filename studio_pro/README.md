@@ -1,16 +1,16 @@
-# FIGDEN Studio Easy
+# FIGDEN Motion Studio Pro
 
 One Blender add-on to add characters, dress them and animate them, mostly by clicking pictures. Blender 4.3 or newer.
 
 ## Install
 
-1. Get `figden_studio_easy-1.6.0.zip` (or run `python build.py` to make it in `dist/`).
-2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Studio Easy**.
-3. In the 3D Viewport press **N** and open the **FIGDEN Easy** tab.
+1. Get `figden_motion_studio_pro-1.7.0.zip` (or run `python build.py` to make it in `dist/`).
+2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
+3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**FIGDEN Studio Easy and FIGDEN Motion Studio Pro can be installed together.** They have separate folders, tabs and commands. Versions 1.0 to 1.5 of this add-on were called FIGDEN Motion Studio and used the same folder as Pro, so installing one replaced the other. Remove such a version before you install this one, then install Pro again if you use it. Characters and clothes in scenes made with an older version still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.7.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove versions 1.0 to 1.6 of this add-on (FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 
@@ -41,6 +41,7 @@ To use your own character instead, select it and click the eyedropper in **Chara
 - Turn on **Move Forward** in Motion Settings to walk through the scene instead of on the spot.
 - **Fast** playback runs at full speed without calculating cloth physics, the thickness of fabric, or subdivision. Renders still use thickness and subdivision. Click **Bake Cloth Physics** to see the physics at full speed and to have it in your render. Clothes that are not baked simply follow the body.
 - **Live Cloth** calculates physics while playing. It is much slower, and has to play from the first frame.
+- **Keep Hands Out of Body** (Motion Settings) lets hands and arms rest on the body and clothes instead of sinking in. The body is measured when you click a motion, so click it again after changing clothes. Cloth that swings, imported motion and hand-made poses are not corrected.
 - **Motion Speed** sets how quickly the character moves. Click the motion again after changing it. Leave it at 1 when a dance has to match the BPM of your track.
 
 ## Your own characters
@@ -103,6 +104,7 @@ def nod_slowly(u, A):           # u = time in cycles, A = intensity
 | `motions.py`, `moves.py`, `solver.py` | Motions and how they reach any skeleton |
 | `quick.py`, `sequence.py` | Scenes from words, sequencing |
 | `rigmap.py`, `rigging.py`, `controls.py` | Bone recognition, auto-rig, IK |
+| `contact.py` | Keeps hands and forearms out of the body |
 | `scenery.py` | The built-in scenery |
 | `library.py` | My Characters: reading, repairing and storing character packs |
 | `retarget.py` | BVH/FBX import and retargeting |

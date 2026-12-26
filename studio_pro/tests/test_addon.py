@@ -5,8 +5,8 @@ from fixtures import *
 
 RIGS = ('standard/rig.default', 'standard/rig.game_engine', 'standard/rig.cmu_mb',
         'standard/rig.mixamo', 'standard/rig.mixamo_unity', 'rigify/rig.human')
-ops = lambda: bpy.ops.figden_easy
-S = lambda: bpy.context.scene.figden_easy_settings
+ops = lambda: bpy.ops.figden_pro
+S = lambda: bpy.context.scene.figden_pro_settings
 
 
 def start(rig='standard/rig.game_engine', weights=None):
@@ -247,9 +247,9 @@ def test_manual_mapping_and_messages():
     except RuntimeError as e: assert 'hand.L' in str(e)
     else: raise AssertionError
     ops().edit_mapping()
-    r.figden_easy_bones['hand.L'].bone = 'mystery'
+    r.figden_pro_bones['hand.L'].bone = 'mystery'
     assert ops().apply_motion() == {'FINISHED'}
-    ops().reset_mapping(); assert not r.figden_easy_bones
+    ops().reset_mapping(); assert not r.figden_pro_bones
     f = fresh()
     for op in ('apply_motion', 'sequence_add', 'create_rig', 'quick_animate', 'wear_outfit', 'wear', 'refit', 'do_motion', 'fit_clothing', 'import_clothing',
                'add_character', 'set_face', 'auto_blink',
@@ -321,7 +321,7 @@ def check_worn(f, r, start, head):
 
 
 def test_catalogue():
-    from figden_studio_easy import styles
+    from figden_motion_studio_pro import styles
     assert len(styles.STYLES) >= 40
     folder = os.path.join(os.path.dirname(styles.__file__), 'thumbnails')
     for w in 'MW':
@@ -336,7 +336,7 @@ def test_catalogue():
 def test_every_style_on_men_and_women():
     """Each one is well formed, sits on its own body part, and survives a fast dance."""
     import numpy as np
-    from figden_studio_easy import styles
+    from figden_motion_studio_pro import styles
     for sex, who, kind in (('male', 'M', 'game_engine'), ('female', 'W', 'default')):
         f, ob, r = bare_rig(kind, sex); W = f.wardrobe
         pick(f, 'AFRO_DANCE', cycles=1, travel=False, bpm=120); ops().apply_motion()
@@ -364,7 +364,7 @@ def test_outfits_layer_cleanly():
     import numpy as np
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
-    from figden_studio_easy import styles
+    from figden_motion_studio_pro import styles
     for sex, who in (('male', 'M'), ('female', 'W')):
         f, ob, r = bare_rig('default', sex); W = f.wardrobe
         S().who = who
@@ -631,7 +631,7 @@ class FakeLayout:
         def call(*args, **kw):
             assert kw.get('icon', 'NONE') in self.icons, kw
             if name == 'template_icon': assert kw['icon_value'] > 0
-            if name == 'operator' and args[0].startswith('figden_easy.'):
+            if name == 'operator' and args[0].startswith('figden_pro.'):
                 FakeLayout.seen.add(args[0])
                 op = getattr(ops(), args[0].split('.')[1]).get_rna_type()
                 return type('Props', (), {k: None for k in op.properties.keys()})()
@@ -735,6 +735,34 @@ def test_scenery_and_prop_packs():
         except RuntimeError as e: assert 'outside' in str(e) or 'RAR' in str(e), e
     finally: os.environ['PATH'] = path
     for p in list(L.packs()): S().pack = p; ops().remove_pack()
+
+
+def test_hands_stay_out_of_the_body():
+    import numpy as np
+    f = fresh(); C = f.contact; sc = bpy.context.scene
+    ops().add_character(person='NIA'); r = S().character; m = f.rigmap.get_map(r)
+    skel = f.solver.Skeleton(r); body = C.Body(skel, [o for o in f.rigging.child_meshes(r)])
+    assert set(body.parts) == set(C.PARTS)
+    for n, o in body.parts.values():        # the joint itself lies inside its own part
+        assert (o > -.03).all() and np.allclose(np.linalg.norm(n, axis=1), 1, atol=1e-4)
+    def deepest(key):
+        worst = 0
+        for fr in range(1, min(sc.frame_end, 90), 4):
+            sc.frame_set(fr); bpy.context.view_layer.update()
+            tips = [n for n, s, _ in skel.fingers if n.startswith('middle')]
+            for b in tips:
+                p = np.array(skel.inv @ r.pose.bones[b].tail)
+                for part, (n, o) in body.parts.items():
+                    pb = r.pose.bones[m[part]]
+                    turn = skel.inv @ (pb.matrix.to_3x3().normalized() @ pb.bone.matrix_local.to_3x3().normalized().transposed()) @ skel.axes
+                    q = np.array(turn.transposed()) @ (p - np.array(skel.inv @ pb.head))
+                    worst = max(worst, -(n @ q - o).max())
+        return worst * 1000
+    for key in ('WALK', 'SAD', 'DISCO', 'PHONE_CALL'):
+        S().contact = False; ops().do_motion(motion=key); before = deepest(key)
+        S().contact = True; ops().do_motion(motion=key); after = deepest(key)
+        print('SINK', key, round(before), round(after)); assert before > 8 and after < 5, (key, before, after)
+    S().scene = 'CUSTOM'; S().script = 'walk 2, wave'; assert ops().quick_animate() == {'FINISHED'}
 
 
 def test_update_over_a_running_version():

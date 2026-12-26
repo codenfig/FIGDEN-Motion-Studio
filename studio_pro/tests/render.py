@@ -48,10 +48,10 @@ def save(rows, out):
 
 if __name__ == '__main__':
     out, kind, names = sys.argv[1:4]
-    f = fresh(); S = bpy.context.scene.figden_easy_settings
+    f = fresh(); S = bpy.context.scene.figden_pro_settings
     ob, c = human(on_floor=True)
     if kind == 'auto':
-        bpy.ops.figden_easy.create_rig()
+        bpy.ops.figden_pro.create_rig()
     else:
         S.character = mpfb_rig('standard/rig.' + kind, ob, c, 'weights.' + kind)
     setup()
@@ -60,7 +60,7 @@ if __name__ == '__main__':
     for k in keys:
         m = f.motions.LIBRARY[k]
         S.category = m.category; S.motion = k; S.cycles = 1
-        bpy.ops.figden_easy.apply_motion()
+        bpy.ops.figden_pro.apply_motion()
         e = bpy.context.scene.frame_end; row = []
         for i in range(6):
             bpy.context.scene.frame_set(round(1 + (e - 1) * i / (6 if m.loop else 5)))

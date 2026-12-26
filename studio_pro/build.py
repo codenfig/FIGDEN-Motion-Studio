@@ -4,10 +4,10 @@ import zipfile
 from pathlib import Path
 
 here = Path(__file__).parent
-src = here / 'figden_studio_easy'
+src = here / 'figden_motion_studio_pro'
 version = '.'.join(re.search(r"'version': \((\d+), (\d+), (\d+)\)",
                              (src / '__init__.py').read_text()).groups())
-out = here / 'dist' / f'figden_studio_easy-{version}.zip'
+out = here / 'dist' / f'figden_motion_studio_pro-{version}.zip'
 out.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for f in sorted([*src.glob('*.py'), *src.glob('*.npz'), *src.glob('thumbnails/*.png')]):

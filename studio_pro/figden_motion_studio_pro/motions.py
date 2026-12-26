@@ -7,6 +7,8 @@ Distances are in leg lengths and angles in degrees, so nothing depends on scale.
 from collections import OrderedDict
 from math import cos, exp, pi, sin
 from mathutils import Vector
+from .contact import Body
+from .rigging import child_meshes
 from .solver import (Arm, Foot, Pose, Skeleton, assign_action, rest_passive_bones,
                      rot, write_action)
 
@@ -545,7 +547,7 @@ def smooth_pose(sample, u, spread):
 
 
 def generate(rig, key, fps, start=1, cycles=1, speed=1.0, bpm=90.0, intensity=1.0,
-             mirror=False, travel=False, step=2, place=(0.0, 0.0, 0.0)):
+             mirror=False, travel=False, step=2, place=(0.0, 0.0, 0.0), contact=True):
     """Build an Action for `rig`. Returns (action, place) with the ending position.
 
     place = (left, back, heading in degrees), used to chain motions one after another.
@@ -554,6 +556,8 @@ def generate(rig, key, fps, start=1, cycles=1, speed=1.0, bpm=90.0, intensity=1.
     if not m.loop:
         cycles = 1
     skel = Skeleton(rig)
+    if contact:
+        skel.body = Body(skel, [o for o in child_meshes(rig) if not o.get('figden_proxy')])
     total = max(2, round(m.cycle_seconds(bpm, speed) * fps * cycles))
     marks = sorted({*range(0, total, max(1, step)), total})
     side = -1 if mirror else 1

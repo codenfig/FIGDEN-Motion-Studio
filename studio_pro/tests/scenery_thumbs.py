@@ -1,7 +1,7 @@
 """Pictures for the Scenery panel."""
 from render import *
-import figden_studio_easy.scenery as Z
-folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_studio_easy', 'thumbnails')
+import figden_motion_studio_pro.scenery as Z
+folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'figden_motion_studio_pro', 'thumbnails')
 for k in Z.ITEMS:
     f = fresh(); sc = bpy.context.scene; cam = setup(160, 160); sc.cycles.samples = 64
     for o in [o for o in bpy.data.objects if o.type == 'MESH']: bpy.data.objects.remove(o)

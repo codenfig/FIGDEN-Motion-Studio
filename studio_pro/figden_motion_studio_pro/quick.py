@@ -95,7 +95,7 @@ def parse(text, bpm=90.0):
     return steps
 
 
-def build(rig, steps, fps, bpm, intensity=1.0, fade=8, travel=True, step=2):
+def build(rig, steps, fps, bpm, intensity=1.0, fade=8, travel=True, step=2, contact=True):
     """Replace the character's sequence with these steps. Returns the last strip."""
     sequence.clear(rig)
     if rig.animation_data:
@@ -104,6 +104,6 @@ def build(rig, steps, fps, bpm, intensity=1.0, fade=8, travel=True, step=2):
         bpy.data.actions.remove(a)
     strip = None
     for key, repeats, speed in steps:
-        strip = sequence.add_strip(rig, key, fps, 1, fade, cycles=repeats, speed=speed, bpm=bpm,
+        strip = sequence.add_strip(rig, key, fps, 1, fade, cycles=repeats, speed=speed, bpm=bpm, contact=contact,
                                    intensity=intensity, travel=travel, step=step)
     return strip

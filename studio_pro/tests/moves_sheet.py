@@ -1,6 +1,6 @@
 from render import *
 out,rng=sys.argv[1:3]
-f=fresh();S=bpy.context.scene.figden_easy_settings;ob,c=human(True,'male');S.character=mpfb_rig('standard/rig.default',ob,c,'weights.default')
+f=fresh();S=bpy.context.scene.figden_pro_settings;ob,c=human(True,'male');S.character=mpfb_rig('standard/rig.default',ob,c,'weights.default')
 cam=setup(130,175);look(cam,(0,0,.95),(2.4,-5,1.7));cam.data.ortho_scale=2.3;rows=[]
 import inspect
 keys=[k for k,m in f.motions.LIBRARY.items() if 'moves' in inspect.getsourcefile(m.func)];a,b=map(int,rng.split(':'))
