@@ -10,7 +10,7 @@ import numpy as np
 from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty, IntProperty
 from bpy.types import PropertyGroup
 from mathutils.kdtree import KDTree
-from . import cast
+from . import cast, limbs
 from .library import folder
 
 PATH = os.path.join(os.path.dirname(__file__), 'shapes.npz')
@@ -35,7 +35,7 @@ def sliders():
 
 EYES = (('ORIGINAL', 'Original', ''), ('eyes_darkbrown', 'Dark Brown', ''), ('eyes_brown', 'Brown', ''),
         ('eyes_brownlight', 'Hazel', ''), ('eyes_green', 'Green', ''), ('eyes_blue', 'Blue', ''),
-        ('eyes_grey', 'Grey', ''))
+        ('eyes_grey', 'Grey', ''), ('CUSTOM', 'My Color', ''))
 HAIR = {'BLACK': ('Black', (.012, .010, .009)), 'DARK': ('Dark Brown', (.045, .022, .013)),
         'BROWN': ('Brown', (.115, .055, .028)), 'AUBURN': ('Auburn', (.24, .055, .022)),
         'GINGER': ('Ginger', (.42, .13, .035)), 'BLONDE': ('Blonde', (.58, .37, .16)),
@@ -269,6 +269,18 @@ def heritage(rig):
 
 
 def reshape(rig):
+    """Face and body sliders work on the natural proportions; limbs are stretched again afterwards."""
+    have, new = json.loads(rig.get(limbs.STATE, '{}')), limbs.wanted(rig)
+    if not have and not new:
+        return reshape_flesh(rig)
+    limbs.convert(rig, {})
+    done = reshape_flesh(rig)
+    limbs.convert(rig, new)
+    limbs.set_bones(rig)
+    return done
+
+
+def reshape_flesh(rig):
     """Bring all meshes in line with the sliders. Only what changed is calculated."""
     key, body, parts = members(rig)
     if body is None or len(body.data.vertices) != 13380:
@@ -329,6 +341,11 @@ def discard(obj):
 
 
 def exchange(rig):
+    with limbs.natural(rig):
+        return exchange_pieces(rig)
+
+
+def exchange_pieces(rig):
     """Put on the chosen hairstyle, beard and glasses. Returns True if anything changed."""
     p, (key, body, parts) = rig.figden_pro_person, members(rig)
     if body is None or len(body.data.vertices) != 13380:
@@ -399,7 +416,7 @@ def base_input(mat):
 
 
 def color_source(mat):
-    return next((n for n in mat.node_tree.nodes if n.type in ('TEX_IMAGE', 'ATTRIBUTE') and n.name != 'FIGDEN Marks'), None)
+    return next((n for n in mat.node_tree.nodes if n.type in ('TEX_IMAGE', 'ATTRIBUTE') and not n.name.startswith('FIGDEN ')), None)
 
 
 def set_tone(mat, tone):
@@ -455,6 +472,78 @@ def set_hair(mat, color):
     links.new(tint.outputs[0], socket)
     gain = brightness(source.image) ** -.62
     tint.inputs[2].default_value = (*(c * gain for c in color), 1)
+
+
+# Make-up: setting -> picture, channel, colour setting (or a fixed colour), strongest effect
+MAKEUP = {'eye_shadow': ('makeup', 1, 'shadow_color', .85), 'blush': ('makeup', 2, 'blush_color', .60), 'freckles': ('makeup2', 1, None, .62),
+          'mole': ('makeup2', 2, None, .9), 'lipstick': ('makeup', 0, 'lip_color', .82), 'eyeliner': ('makeup2', 0, (.004, .003, .003), .95)}
+MAKEUP_COLORS = {'lip_color': (.42, .018, .030), 'shadow_color': (.17, .060, .045), 'blush_color': (.60, .12, .11)}
+LOOKS = {'None': {}, 'Natural': dict(lipstick=.35, lip_color=(.42, .12, .10), blush=.35, eyeliner=.35),
+         'Day': dict(lipstick=.6, lip_color=(.50, .085, .095), blush=.5, eyeliner=.6, eye_shadow=.4, shadow_color=(.30, .12, .08)),
+         'Red Lips': dict(lipstick=1, lip_color=(.46, .008, .012), blush=.3, eyeliner=.9),
+         'Evening': dict(lipstick=.9, lip_color=(.20, .010, .030), blush=.5, eyeliner=1, eye_shadow=.9, shadow_color=(.035, .022, .025)),
+         'Golden': dict(lipstick=.7, lip_color=(.36, .075, .035), blush=.5, blush_color=(.55, .17, .07), eyeliner=.9, eye_shadow=1, shadow_color=(.62, .33, .07)),
+         'Bridal': dict(lipstick=.7, lip_color=(.58, .13, .15), blush=.6, blush_color=(.70, .20, .20), eyeliner=.7, eye_shadow=.6, shadow_color=(.62, .36, .32)),
+         'Plum': dict(lipstick=1, lip_color=(.12, .008, .055), blush=.4, eyeliner=1, eye_shadow=.9, shadow_color=(.16, .025, .15)),
+         'Ocean': dict(lipstick=.5, lip_color=(.50, .10, .14), eyeliner=1, eye_shadow=1, shadow_color=(.010, .13, .30)),
+         'Carnival': dict(lipstick=1, lip_color=(.55, .015, .20), blush=1, blush_color=(.75, .06, .25), eyeliner=1, eye_shadow=1, shadow_color=(.02, .42, .28)),
+         'Gothic': dict(lipstick=1, lip_color=(.018, .003, .006), eyeliner=1, eye_shadow=1, shadow_color=(.012, .008, .012))}
+
+
+def paint_makeup(mat, p):
+    """Lipstick and so on, over the photograph and the beard. Nothing is added to a face without make-up."""
+    socket = base_input(mat)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    if socket is None or not socket.links:
+        return
+    last = socket.links[0].from_socket
+    for name, (file, channel, color, most) in MAKEUP.items():
+        amount = getattr(p, name)
+        if amount < .001:
+            continue
+        marks = mixer(mat, f'FIGDEN {file}', 'ShaderNodeTexImage')
+        if marks.image is None:
+            marks.image = cast.picture(file + '.webp')
+            marks.image.colorspace_settings.name = 'Non-Color'
+        split = mixer(mat, f'FIGDEN {file} Split', 'ShaderNodeSeparateColor')
+        links.new(marks.outputs['Color'], split.inputs[0])
+        strength = mixer(mat, f'FIGDEN {name} Amount', 'ShaderNodeMath')
+        strength.operation, strength.inputs[1].default_value = 'MULTIPLY', amount * most
+        links.new(split.outputs[channel], strength.inputs[0])
+        mix = mixer(mat, f'FIGDEN {name}', 'ShaderNodeMixRGB')
+        links.new(strength.outputs[0], mix.inputs[0])
+        links.new(last, mix.inputs[1])
+        if color is None:                       # darker than the skin around it
+            mix.blend_type, mix.inputs[2].default_value = 'MULTIPLY', (.34, .19, .13, 1)
+        else:
+            mix.inputs[2].default_value = (*(getattr(p, color) if isinstance(color, str) else color), 1)
+        last = mix.outputs[0]
+    links.new(last, socket)
+
+
+def set_iris(mat, color):
+    """My own eye colour. None: as in the picture."""
+    socket, source = base_input(mat), color_source(mat)
+    if socket is None or source is None:
+        return
+    links = mat.node_tree.links
+    if color is None:
+        links.new(source.outputs['Color'], socket)
+        return
+    ring = mixer(mat, 'FIGDEN Iris', 'ShaderNodeTexImage')
+    if ring.image is None:
+        ring.image = cast.picture('iris.webp')
+        ring.image.colorspace_settings.name = 'Non-Color'
+    split = mixer(mat, 'FIGDEN Iris Split', 'ShaderNodeSeparateColor')
+    either = mixer(mat, 'FIGDEN Iris Both', 'ShaderNodeMath')
+    links.new(ring.outputs['Color'], split.inputs[0])
+    links.new(split.outputs[0], either.inputs[0])
+    links.new(split.outputs[1], either.inputs[1])
+    tint = mixer(mat, 'FIGDEN Tint', 'ShaderNodeMixRGB')
+    tint.blend_type, tint.inputs[2].default_value = 'MULTIPLY', (*(c * 2.6 for c in color), 1)
+    links.new(either.outputs[0], tint.inputs[0])
+    links.new(source.outputs['Color'], tint.inputs[1])
+    links.new(tint.outputs[0], socket)
 
 
 NATURAL = {'MARCO': 'BROWN', 'LENA': 'AUBURN', 'TOBI': 'BROWN', 'BABU': 'SILVER', 'BIBI': 'SILVER'}
@@ -531,6 +620,7 @@ def recolor(rig):
                 set_tone(slot.material, p.skin)
                 if node.type == 'TEX_IMAGE':
                     paint_marks(slot.material, *PAINT.get(beard, (0, 0)), CLOSE.get(p.hair_style, 0), natural)
+                    paint_makeup(slot.material, p)
     for obj, info in parts:
         mats = [s.material for s in obj.material_slots if s.material]
         own = obj['figden_home'] == key and info['name'] not in cast.meta()['styles']
@@ -545,9 +635,10 @@ def recolor(rig):
                 set_hair(m, color if own else natural)
         elif info['kind'] == 'eyes' and mats:
             node = color_source(mats[0])
-            name = f"eyes_{cast.meta()['cast'][key]['eye']}" if p.eyes == 'ORIGINAL' else p.eyes
+            name = f"eyes_{cast.meta()['cast'][key]['eye']}" if p.eyes == 'ORIGINAL' else 'eyes_grey' if p.eyes == 'CUSTOM' else p.eyes
             if node and node.image.get('figden_face') != name + '.webp':
                 node.image = cast.picture(name + '.webp')
+            set_iris(mats[0], tuple(p.eye_color) if p.eyes == 'CUSTOM' else None)
 
 
 def resize(rig):
@@ -561,6 +652,11 @@ def resize(rig):
 def on_shape(self, context):
     if not QUIET[0] and supported(self.id_data):
         reshape(self.id_data)
+
+
+def on_limb(self, context):
+    if not QUIET[0] and supported(self.id_data):
+        limbs.apply(self.id_data)
 
 
 def on_color(self, context):
@@ -609,6 +705,20 @@ class FIGDENPRO_Person(PropertyGroup):
     hair_color: FloatVectorProperty(name='My Color', subtype='COLOR', size=3, min=0, max=1,
                                     default=(.30, .02, .10), update=on_color)
     eyes: EnumProperty(name='Eyes', items=EYES, update=on_color)
+    eye_color: FloatVectorProperty(name='My Color', subtype='COLOR', size=3, min=0, max=1,
+                                   default=(.05, .22, .30), update=on_color)
+    lipstick: FloatProperty(name='Lipstick', min=0, max=1, subtype='FACTOR', update=on_color)
+    eye_shadow: FloatProperty(name='Eye Shadow', min=0, max=1, subtype='FACTOR', update=on_color)
+    blush: FloatProperty(name='Blush', min=0, max=1, subtype='FACTOR', update=on_color)
+    eyeliner: FloatProperty(name='Eyeliner', min=0, max=1, subtype='FACTOR', update=on_color)
+    freckles: FloatProperty(name='Freckles', min=0, max=1, subtype='FACTOR', update=on_color)
+    mole: FloatProperty(name='Beauty Spot', min=0, max=1, subtype='FACTOR', update=on_color)
+    lip_color: FloatVectorProperty(name='Lipstick Color', subtype='COLOR', size=3, min=0, max=1,
+                                   default=MAKEUP_COLORS['lip_color'], update=on_color)
+    shadow_color: FloatVectorProperty(name='Eye Shadow Color', subtype='COLOR', size=3, min=0, max=1,
+                                      default=MAKEUP_COLORS['shadow_color'], update=on_color)
+    blush_color: FloatVectorProperty(name='Blush Color', subtype='COLOR', size=3, min=0, max=1,
+                                     default=MAKEUP_COLORS['blush_color'], update=on_color)
     height: FloatProperty(name='Height', description="1 is this person's natural height", default=1,
                           min=.7, max=1.35, soft_min=.85, soft_max=1.15, update=on_height)
 
@@ -618,20 +728,25 @@ def declare():
     for s in sliders():
         FIGDENPRO_Person.__annotations__[s['id']] = FloatProperty(
             name=s['label'], min=-1.5, max=1.5, soft_min=-1, soft_max=1, subtype='FACTOR', update=on_shape)
+    for k, (label, _, _) in limbs.SLIDERS.items():
+        low = 0 if k == 'claws' else -1.5
+        FIGDENPRO_Person.__annotations__[k] = FloatProperty(name=label, min=low, max=1.5, soft_min=max(low, -1), soft_max=1, subtype='FACTOR', update=on_limb)
 
 
 declare()
 
 
 CHOICES = {'photo': PHOTO_ITEMS, 'hair_style': HAIR_STYLES, 'beard': BEARDS, 'glasses': GLASSES, 'hair': HAIR_ITEMS, 'eyes': EYES}
-NUMBERS = ('skin', 'african', 'asian', 'european', 'feminine')
+NUMBERS = ('skin', 'african', 'asian', 'european', 'feminine', *MAKEUP, *limbs.SLIDERS)
+COLORS = {'hair_color': (.30, .02, .10), 'eye_color': (.05, .22, .30), **MAKEUP_COLORS}
 
 
 def values(rig):
     p = rig.figden_pro_person
     out = {k: round(getattr(p, k), 4) for k in (*(s['id'] for s in sliders()), *NUMBERS) if abs(getattr(p, k)) > 1e-4}
     out.update({k: getattr(p, k) for k in CHOICES})
-    out.update(height=round(p.height, 4), number=p.number, hair_color=[round(c, 4) for c in p.hair_color])
+    out.update(height=round(p.height, 4), number=p.number)
+    out.update({k: [round(c, 4) for c in getattr(p, k)] for k in COLORS})
     return out
 
 
@@ -646,8 +761,8 @@ def set_values(rig, new):
             v = new.get(k, 'ORIGINAL')
             setattr(p, k, v if any(v == i[0] for i in items) else 'ORIGINAL')
         p.height, p.number = float(new.get('height', 1)), int(new.get('number', 0))
-        if 'hair_color' in new:
-            p.hair_color = new['hair_color']
+        for k, first in COLORS.items():
+            setattr(p, k, new.get(k, first))
     finally:
         QUIET[0] = False
     reshape(rig)
@@ -656,9 +771,45 @@ def set_values(rig, new):
     resize(rig)
 
 
+# -- Ready-made parts -------------------------------------------------------------------------------
+# One click changes one part of the face. The sliders of that part move with it and can be fine-tuned.
+PARTS = {
+    'FACE': {'Oval': dict(oval=.6, jaw=-.15, height_face=.1), 'Round': dict(fullness=.7, square=-.6, cheek_full=.6, height_face=-.35, jaw=-.1),
+             'Square': dict(square=.8, jaw=.55, jaw_drop=.4, chin=.3, height_face=-.1), 'Heart': dict(heart=.8, forehead=.4, chin=-.4, jaw=-.5, cheeks=.3),
+             'Long': dict(height_face=.8, width=-.45, fullness=-.2), 'Diamond': dict(oval=-.6, cheeks=.7, temples=-.5, jaw=-.4, chin=-.2),
+             'Pear': dict(heart=-.7, jaw=.5, cheek_full=.5, temples=-.3), 'Slim': dict(fullness=-.8, width=-.4, cheek_full=-.6, cheeks=.4),
+             'Strong Jaw': dict(jaw=.8, jaw_drop=.6, chin=.6, chin_height=.3), 'Soft Chin': dict(chin=-.6, chin_height=-.35, jaw=-.3, cheek_full=.25)},
+    'EYES': {'Almond': dict(eye_tilt=.45, eye_open=-.1, eye_size=.2, eye_inner=-.2), 'Round': dict(eye_open=.7, eye_size=.4, eye_tilt=-.1),
+             'Big': dict(eye_size=.9, eye_open=.3), 'Small': dict(eye_size=-.8, eye_open=-.2), 'Narrow': dict(eye_open=-.7, eye_size=.1),
+             'Cat Eyes': dict(eye_tilt=.9, eye_inner=-.4, eye_open=-.15, brow_tilt=-.1, eye_size=.3), 'Drooping': dict(eye_tilt=-.7, eye_hood=.4, brow_tilt=.35),
+             'Hooded': dict(eye_hood=.8, eye_open=-.25, brow_height=-.4), 'Wide Apart': dict(eye_gap=.8), 'Close Set': dict(eye_gap=-.7),
+             'High Brows': dict(brow_height=.8, brow_ridge=-.3), 'Strong Brows': dict(brow_ridge=.8, brow_height=-.5)},
+    'NOSE': {'Small': dict(nose_width=-.4, nose_length=-.5, nose_depth=-.5, nostrils=-.4), 'Button': dict(nose_length=-.6, nose_tip=.6, nose_curve=-.3, nose_point=.4, nose_width=-.1),
+             'Straight': dict(nose_curve=0, nose_top=-.3, nose_mid=-.4, nose_bridge=.3, nose_width=-.25), 'Broad': dict(nose_width=.8, nostrils=.6, nose_point=.5, nose_bridge=-.4, nose_mid=.4),
+             'Slim': dict(nose_width=-.8, nose_mid=-.6, nose_top=-.5, nose_point=-.6, nostrils=-.4), 'Roman': dict(nose_curve=.8, nose_bridge=.6, nose_length=.35, nose_depth=.3),
+             'Turned Up': dict(nose_tip=.9, nose_curve=-.6, nose_length=-.3), 'Long': dict(nose_length=.9, nose_tip=-.3), 'Flat': dict(nose_bridge=-.8, nose_depth=-.6, nose_top=.4, nose_width=.3),
+             'Big': dict(nose_depth=.8, nose_width=.45, nose_length=.4, nostrils=.3)},
+    'MOUTH': {'Full': dict(lips=.8, lip_bow=.2), 'Thin': dict(lips=-.8), 'Wide': dict(mouth_width=.9), 'Small': dict(mouth_width=-.7, lips=.1), "Cupid's Bow": dict(lip_bow=.9, lips=.25, lip_upper=.2),
+              'Pouting': dict(lips=.7, mouth_out=.6, mouth_width=-.35), 'Full Lower': dict(lip_lower=.8, lip_upper=-.2), 'Full Upper': dict(lip_upper=.8, lip_lower=-.1),
+              'Smiling': dict(mouth_corners=.6, mouth_width=.2), 'Serious': dict(mouth_corners=-.5, lips=-.2)},
+    'MORE': {'Small Ears': dict(ears=-.8, ear_wing=-.5), 'Big Ears': dict(ears=.9), 'Ears Out': dict(ear_wing=1.0), 'Long Lobes': dict(ear_lobe=1.0),
+             'A Little Uneven': dict(asym_brow=.35, asym_eye=-.3, asym_cheek=.35, asym_nose=.3, asym_mouth=-.35, asym_jaw=.3), 'Even': {}}}
+
+
+def choose_part(rig, tab, name):
+    """Use a ready-made part, or a make-up look. The rest of the face stays as it is."""
+    now = values(rig)
+    for k in GROUPS.get(tab) or [s['id'] for s in sliders() if s['tab'] == tab]:
+        now.pop(k, None)
+    most = {'EYES': 1.45, 'NOSE': 1.7, 'MOUTH': 1.5, 'MORE': 1.2}.get(tab, 1)       # small parts need more to be seen
+    new = LOOKS[name] if tab == 'MAKEUP' else limbs.SHAPES[name] if tab == 'LIMBS' else {k: float(np.clip(v * most, -1.5, 1.5)) for k, v in PARTS[tab][name].items()}
+    set_values(rig, {**now, **new})
+
+
 # -- New faces without end ------------------------------------------------------------------------
 GROUPS = {'MIX': ('african', 'asian', 'european', 'feminine'),
-          'LOOK': ('photo', 'skin', 'hair_style', 'hair', 'beard', 'glasses', 'eyes')}
+          'LOOK': ('photo', 'skin', 'hair_style', 'hair', 'beard', 'glasses', 'eyes'),
+          'MAKEUP': (*MAKEUP, *MAKEUP_COLORS), 'LIMBS': tuple(limbs.SLIDERS)}
 ROOTS = (('SAME', 'Same as Character', 'Keep the heritage of the chosen character'), ('ANY', 'Any', 'From anywhere in the world'),
          ('african', 'African', ''), ('asian', 'Asian', ''), ('european', 'European', ''))
 # How strongly the finer sliders vary. The rest use 1.
@@ -728,7 +879,7 @@ def invent(key, number, roots='SAME', variety=1.0):
         new['beard'] = pick('NONE NONE NONE STUBBLE STUBBLE MOUSTACHE BABU JABARI JABARI'.split())
     if rng.random() < (.45 if age == 'old' else .15):
         new['glasses'] = pick(('Square', 'Square', 'Gold', 'KITO', 'BABU', 'BIBI'))
-    new['eyes'] = pick('eyes_darkbrown eyes_darkbrown eyes_brown'.split() if main != 'european' else [e[0] for e in EYES[1:]])
+    new['eyes'] = pick('eyes_darkbrown eyes_darkbrown eyes_brown'.split() if main != 'european' else [e[0] for e in EYES[1:-1]])
     return new
 
 
@@ -737,6 +888,13 @@ def surprise(rig, number=None, roots='SAME', variety=1.0, only=None):
     if number is None:
         number = int(np.random.default_rng().integers(1, 2 ** 31 - 1))
     new = invent(rig['figden_character'], number, roots, variety)
+    if only == 'MAKEUP':
+        rng = np.random.default_rng(number)
+        new.update(LOOKS[str(rng.choice([k for k in LOOKS if k != 'None']))])
+        new.update({'freckles': float(rng.uniform(.3, .9)) if rng.random() < .3 else 0, 'mole': float(rng.random() < .25)})
+    if only == 'LIMBS':
+        rng = np.random.default_rng(number)
+        new.update({k: float(rng.uniform(-.8, .8)) for k in limbs.SLIDERS if k != 'claws'})
     if only:
         group = GROUPS.get(only) or [s['id'] for s in sliders() if s['tab'] == only] + (['height'] if only == 'BODY' else [])
         now = values(rig)

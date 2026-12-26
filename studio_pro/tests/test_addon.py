@@ -67,7 +67,7 @@ def test_every_motion_on_every_rig():
 def test_planted_feet_do_not_slide_or_sink():
     f, ob, r = start()
     ground = min(r.data.bones[b].tail_local.z for b in ('ball_l', 'ball_r'))
-    for key in ('WALK', 'STAGE_WALK', 'MARCH', 'SNEAK', 'RUN'):
+    for key in ('WALK', 'STAGE_WALK', 'MARCH', 'SNEAK', 'RUN', 'STROLL', 'POWER_WALK', 'HEAVY_WALK', 'CARRY_A_BOX', 'OLD_PERSON_WALK'):
         pick(f, key, cycles=2, travel=True, key_step=1)
         ops().apply_motion()
         a, e = map(round, r.animation_data.action.frame_range)
@@ -79,7 +79,7 @@ def test_planted_feet_do_not_slide_or_sink():
         slide.sort()
         assert slide[int(len(slide) * .8)] < .006, (key, slide[-5:])
         assert min(p.z for p in ball) > rest - .012, (key, min(p.z for p in ball) - rest)
-        assert ball[-1].y < ball[0].y - 1, key      # really moved forward
+        assert ball[-1].y < ball[0].y - (.5 if key == 'OLD_PERSON_WALK' else 1), key      # really moved forward
 
 
 def test_mirror_and_axes():
@@ -327,9 +327,16 @@ def test_catalogue():
     for w in 'MW':
         assert len([s for s in styles.STYLES.values() if w in s.who]) >= 40
         for p in styles.PARTS: assert styles.listing(p[0], w), (w, p)
-    for k, (_, who, items) in styles.OUTFITS.items():
-        slots = [x for i in items for x in styles.STYLES[i].slots]
-        assert len(slots) == len(set(slots)), k
+        assert len([o for o in styles.OUTFITS.values() if w in o[1]]) >= 85
+    assert len(styles.OUTFITS) >= 100 and len({o[0] for o in styles.OUTFITS.values()}) == len(styles.OUTFITS)
+    for k, (_, who, items, group) in styles.OUTFITS.items():
+        got = [styles.STYLES[styles.item(i)[0]] for i in items]
+        slots = [x for s in got for x in s.slots]
+        assert len(slots) == len(set(slots)) and {'upper', 'lower', 'feet'} <= set(slots), k
+        assert all(set(who) <= set(s.who) for s in got) and group in dict(styles.GROUPS), k
+        for w in who: assert os.path.getsize(f'{folder}/OUTFIT_{k}_{w}.png') > 5000, k
+    drawn = {n[:-5] for n in os.listdir(os.path.join(folder, '..', 'tailoring'))}
+    assert drawn == {k for k, d in styles.DETAILS.items() if d}, drawn ^ set(styles.DETAILS)
     for k in styles.STYLES: assert os.path.getsize(f'{folder}/{k}.png') > 1500, k
 
 
@@ -370,7 +377,7 @@ def test_outfits_layer_cleanly():
         S().who = who
         pick(f, 'RUN', cycles=2, travel=False); ops().apply_motion()
         for k in [k for k, o in styles.OUTFITS.items() if who in o[1]]:
-            S().outfit = k; ops().wear_outfit()
+            assert ops().wear_outfit(outfit=k) == {'FINISHED'}
             worn = W.garments(r)
             assert len(worn) == len(styles.OUTFITS[k][2]), k
             for a in worn:      # rest shape: a jacket must be outside the shirt it covers
@@ -385,7 +392,8 @@ def test_outfits_layer_cleanly():
                     kd = KDTree(len(rim)); [kd.insert(q, i) for i, q in enumerate(rim)]; kd.balance()
                     bad = n = 0; hem = min(v.co.z for v in b.data.vertices) + .03
                     for v in a.data.vertices:
-                        h, nn, _, d = t.find_nearest(v.co, .04)
+                        h, nn, face, d = t.find_nearest(v.co, .04)
+                        if h is not None and b.data.polygons[face].material_index == 1: continue      # hoods and collars fold over
                         if v.co.z > hem and h is not None and kd.find(h)[2] > .03: n += 1; bad += (v.co - h).dot(nn) > .004
                     assert n < 30 or bad < n * .12, (k, sa.key, 'through', sb.key, bad, n)
             start = {o.name: np.ptp(shape_of(o), axis=0).max() for o in worn}
@@ -395,7 +403,8 @@ def test_outfits_layer_cleanly():
 
 def test_click_motions():
     f, ob, r = bare_rig('game_engine')
-    assert len(f.motions.LIBRARY) >= 55
+    assert len(f.motions.LIBRARY) >= 250
+    assert len({m.label for m in f.motions.LIBRARY.values()}) == len(f.motions.LIBRARY)
     for key, m in f.motions.LIBRARY.items():
         assert ops().do_motion(motion=key) == {'FINISHED'}
     assert r.animation_data.action and not f.sequence.tracks(r)
@@ -518,7 +527,7 @@ def test_characters():
         assert body.name.startswith(info['label'] + ' Body') and len(body.data.vertices) == 13380
         assert not f.rigmap.missing_slots(f.rigmap.get_map(r))
         assert sorted(o[W.TAG] for o in W.garments(r)) == sorted(info['outfit']), key
-        assert sum(p.material_index == 1 for p in body.data.polygons) > 1200, 'underwear missing'
+        assert sum(p.material_index == 1 for p in body.data.polygons) > 900, 'underwear missing'
         for o in r.children:
             assert not f.rigging.unweighted(o, {b.name for b in r.data.bones}), o.name
         ops().do_motion(motion='AFRO_DANCE')
@@ -823,6 +832,105 @@ def test_create_a_person():
     except RuntimeError as e: assert 'FIGDEN characters' in str(e)
 
 
+def test_motions_differ_and_can_be_found():
+    """More than 250 motions, none a copy of another, and the file with them stays tiny."""
+    import numpy as np
+    f = fresh(); L = f.motions.LIBRARY
+    def arm(a):
+        a, b, w = a if isinstance(a, tuple) else (a, a, 0)
+        one = lambda q: [*(v / 60 for v in (q.flex, q.out, q.turn, q.elbow)), *(np.array(q.to if q.to else (0, 0, 0)) * 2)]
+        return np.array(one(a)) * (1 - w) + np.array(one(b)) * w
+    rows = {}
+    for k, m in L.items():
+        rows[k] = np.concatenate([[*np.array(p.shift) * 3, *np.array(p.hips) / 30, *np.array(p.chest) / 30, *np.array(p.head) / 30,
+                                   *(v for s in 'LR' for v in (p.foot[s].out * 3, p.foot[s].fwd * 3, p.foot[s].up * 3)), *arm(p.arm['L']), *arm(p.arm['R'])]
+                                  for p in (m.func((i + .5) / 24, 1) for i in range(24))])
+    keys, a = list(rows), np.array(list(rows.values()))
+    for i, k in enumerate(keys):
+        d = np.sqrt(((a - a[i]) ** 2).mean(1)); d[i] = 9
+        assert d.min() > .02, (k, keys[d.argmin()], d.min())
+    assert os.path.getsize(f.motions.__file__.replace('motions.py', 'moves_more.py')) < 100_000
+    assert [q[0] for q in f.quick.parse('zombie walk, azonto, sweep the floor, high five')] == ['ZOMBIE_WALK', 'AZONTO', 'SWEEP_THE_FLOOR', 'HIGH_FIVE']
+
+
+def test_customise_a_face():
+    """Ready-made parts change only their own part; make-up shows, and goes away without a trace."""
+    import numpy as np
+    f = fresh(); H = f.shaping; ops().add_character(person='NIA'); r = S().character; p = r.figden_pro_person
+    body = H.members(r)[1]; co = lambda: np.array([v.co for v in body.data.vertices]); first = co()
+    ids = {s['tab']: {q['id'] for q in H.sliders() if q['tab'] == s['tab']} for s in H.sliders()}
+    p.skin = .3
+    for tab, parts in H.PARTS.items():
+        shapes = []
+        for name, values in parts.items():
+            assert set(values) <= ids[tab], (tab, name)
+            assert ops().face_part(tab=tab, part=name) == {'FINISHED'}
+            shapes.append(co())
+        for i, a in enumerate(shapes):
+            assert np.isfinite(a).all()
+            for b in shapes[:i]: assert np.abs(a - b).max() > .0004, (tab, list(parts)[i])
+    assert abs(p.skin - .3) < 1e-6
+    kept = {k: getattr(p, k) for k in ids['NOSE']}
+    ops().face_part(tab='MOUTH', part='Wide')
+    assert kept == {k: getattr(p, k) for k in ids['NOSE']}
+    skin = next(s.material for s in body.material_slots if getattr(H.color_source(s.material), 'type', '') == 'TEX_IMAGE')
+    end = lambda: H.base_input(skin).links[0].from_node.name
+    assert end() == 'FIGDEN Scalp Color'
+    for look in H.LOOKS:
+        ops().face_part(tab='MAKEUP', part=look)
+        assert (end() == 'FIGDEN Scalp Color') == (look == 'None'), look
+    p.freckles = .5; p.lip_color = (.1, .2, .3)
+    saved = H.values(r); ops().reset_person()
+    assert p.freckles == 0 and end() == 'FIGDEN Scalp Color' and np.abs(co() - first).max() < 1e-5
+    H.set_values(r, saved)
+    assert abs(p.freckles - .5) < 1e-6 and abs(p.lip_color[1] - .2) < 1e-6
+    ops().surprise(only='MAKEUP'); assert p.eyeliner + p.lipstick > 0
+    p.eyes = 'CUSTOM'; p.eye_color = (.5, 0, .5)
+    eye = next(o for o, i in H.members(r)[2] if i['kind'] == 'eyes').material_slots[0].material
+    assert H.base_input(eye).links[0].from_node.name == 'FIGDEN Tint'
+    p.eyes = 'eyes_blue'; assert H.base_input(eye).links[0].from_node.type == 'TEX_IMAGE'
+
+
+def test_limbs():
+    """Hands, feet, arms and legs in any size: skeleton, clothes, hair and motions follow, and it can all be undone."""
+    import numpy as np
+    f = fresh(); L = f.limbs; ops().add_character(person='ZURI'); r = S().character; p = r.figden_pro_person
+    body = f.shaping.members(r)[1]; co = lambda o: np.array([v.co for v in o.data.vertices])
+    meshes = [o for o in r.children if o.type == 'MESH']; first = {o.name: co(o) for o in meshes}
+    bones = lambda: np.array([[*b.head_local, *b.tail_local] for b in r.data.bones]); start_ = bones()
+    size = lambda n: r.data.bones[n].length
+    a = {n: size(n) for n in ('index_02_l', 'lowerarm_r', 'calf_l', 'head', 'thumb_01_r')}
+    ops().do_motion(motion='WALK')
+    p.finger_length = 1; assert abs(size('index_02_l') / a['index_02_l'] - 1.75) < .01 and abs(size('thumb_01_r') / a['thumb_01_r'] - 1) < .01
+    p.arm_length = 1; assert abs(size('lowerarm_r') / a['lowerarm_r'] - 1.35) < .01
+    p.leg_length = 1; p.head_size = .5; p.claws = 1; p.foot_size = .7
+    assert abs(size('calf_l') / a['calf_l'] - 1.35) < .01
+    low = lambda c: c[:, 2].min()
+    assert abs(low(co(body)) - low(first[body.name])) < .002                       # still stands on the floor
+    assert co(body)[:, 2].max() > first[body.name][:, 2].max() + .1
+    hair = next(o for o, i in f.shaping.members(r)[2] if i['kind'] == 'hair')
+    assert co(hair)[:, 2].max() > co(body)[:, 2].max()                             # hair went up with the head
+    eye = next(o for o, i in f.shaping.members(r)[2] if i['kind'] == 'eyes'); bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    seen = lambda o: np.array([o.evaluated_get(dg).matrix_world @ v.co for v in o.evaluated_get(dg).to_mesh().vertices]).mean(0)
+    assert abs(seen(eye)[2] - at(r, bpy.context.scene.frame_current, 'head')[2]) < .25
+    p.nose_length = .6; p.hair_style = 'NIA'; p.fullness = .3                       # faces and hair on top of it
+    ops().fit_again(); assert r.animation_data.action['figden_motion'] == 'WALK'
+    for g in f.wardrobe.garments(r): assert np.isfinite(co(g)).all()
+    foot = [min(at(r, i, 'ball_l').z, at(r, i, 'ball_r').z) for i in range(1, 30)]
+    rest = r.matrix_world @ r.data.bones['ball_l'].head_local
+    assert max(foot) - rest.z < .03 and min(foot) > rest.z - .03, (min(foot), max(foot), rest.z)
+    saved = f.shaping.values(r); p.hair_style = 'ORIGINAL'; ops().take_off(garment='')
+    for shape in L.SHAPES: assert ops().face_part(tab='LIMBS', part=shape) == {'FINISHED'}
+    ops().reset_person()
+    assert np.abs(bones() - start_).max() < 1e-5
+    for o in [o for o in r.children if o.name in first and len(o.data.vertices) == len(first[o.name])]:
+        assert np.abs(co(o) - first[o.name]).max() < 2e-4, o.name
+    f.shaping.set_values(r, saved); assert abs(p.finger_length - 1) < 1e-6 and abs(size('index_02_l') / a['index_02_l'] - 1.75) < .01
+    import time
+    t = time.perf_counter(); p.finger_thick = .4; assert time.perf_counter() - t < .6
+
+
 def test_faces_without_end():
     """Numbers are people: always the same one, never two alike; pieces fit whoever wears them."""
     import numpy as np
@@ -927,12 +1035,16 @@ def test_panels_draw_in_every_state():
     f = fresh(); draw()
     human(True); draw()
     f, ob, r = start(); draw()
+    S().wear_what = 'ITEMS'; draw(); S().wear_what = 'OUTFITS'
+    for g in f.styles.GROUPS:
+        S().outfit_group = g[0]; draw()
+    S().find = 'phone'; draw(); S().find = ''
     ops().edit_mapping(); draw()
     ops().add_ik(); draw()
     for key in f.motions.LIBRARY:
         pick(f, key); draw()
     ops().add_character(person='ZURI'); draw()
-    for tab in ('FACE', 'EYES', 'NOSE', 'MOUTH', 'MORE', 'MIX', 'BODY', 'LOOK'): S().person_tab = tab; draw()
+    for tab in ('FACE', 'EYES', 'NOSE', 'MOUTH', 'MORE', 'MIX', 'BODY', 'LOOK', 'MAKEUP', 'LIMBS'): S().person_tab = tab; draw()
     S().character.figden_pro_person.hair = 'CUSTOM'; ops().save_person(); draw(); S().character = r
     d = tempfile.mkdtemp(); human(True)[0].name = 'Me'
     bpy.ops.wm.obj_export(filepath=d + '/me.obj', export_selected_objects=True, apply_modifiers=True)
@@ -940,6 +1052,8 @@ def test_panels_draw_in_every_state():
     ops().sequence_add(); draw()
     ops().apply_motion(); draw()
     f, ob, r = bare_rig('game_engine'); S().outfit = 'CASUAL'; ops().wear_outfit(); draw()
+    for g in f.styles.GROUPS: S().outfit_group = g[0]; assert ops().any_outfit() == {'FINISHED'}, g
+    S().wear_what = 'ITEMS'
     for who in 'MW':
         for part in ('UPPER', 'LOWER', 'FULL', 'FEET', 'HEAD'): S().who, S().part = who, part; draw()
     S().scene = 'CUSTOM'; draw()

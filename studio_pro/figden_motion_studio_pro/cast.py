@@ -238,9 +238,9 @@ def paint_underwear(z, names, mesh):
     mesh.vertices.foreach_get('co', co)
     height = co.reshape(-1, 3)[:, 2]
     thigh = height[np.char.startswith(best, 'thigh')]
-    cut = thigh.min() + np.ptp(thigh) * .45
+    cut = thigh.min() + np.ptp(thigh) * .70
     arm = height[np.char.startswith(best, 'upperarm')].max()
-    neckline = arm - np.ptp(height) * .075      # hidden under any neckline
+    neckline = arm - np.ptp(height) * .10      # hidden under any neckline
     on = ((np.char.startswith(best, 'spine') & (height < neckline))
           | np.char.startswith(best, 'pelvis')
           | (np.char.startswith(best, 'thigh') & (height > cut)))

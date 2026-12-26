@@ -17,7 +17,7 @@ from mathutils.kdtree import KDTree
 from .rigging import find_armature, object_mode, visible_copy
 from .rigmap import SIDES
 from .solver import SIGN, Skeleton
-from .styles import HOOD, STYLES
+from .styles import DETAILS, HOOD, STYLES
 
 TAG = 'figden_garment'
 PROXY = 'figden_proxy'
@@ -31,7 +31,7 @@ SMOOTH = 'FIGDEN Thickness'
 # mass, stretch stiffness, shear, bending, roughness
 FABRICS = OrderedDict((
     ('COTTON', ('Cotton', 'Everyday fabric', .30, 15, 15, .5, .85)),
-    ('SILK', ('Silk', 'Light and flowing', .15, 5, 5, .05, .35)),
+    ('SILK', ('Silk', 'Light and flowing', .15, 5, 5, .05, .52)),
     ('DENIM', ('Denim', 'Heavy with stiff folds', 1.0, 40, 25, 10, .9)),
     ('LEATHER', ('Leather', 'Stiff, few folds', .40, 80, 80, 150, .4)),
     ('WOOL', ('Wool', 'Soft and heavy', .50, 20, 15, 3, .95)),
@@ -650,7 +650,7 @@ def finish(context, body, style, mesh, rows, color, fabric, pin, loose):
     mesh.materials.clear()
     second = style.color2 if style.color2 != style.color else tuple(c * .75 for c in color)
     mesh.materials.append(fabric_material(f'FIGDEN {style.label}', color, second, fabric,
-                                          style.pattern, tuple(size)))
+                                          style.pattern, tuple(size), style.key if style.key in DETAILS else None))
     mesh.materials.append(fabric_material(f'FIGDEN {style.label} Trim',
                                           second if not style.pattern or style.trim else color,
                                           second, fabric, None, size))
@@ -733,7 +733,7 @@ def take_off(rig, obj):
 class Cut:
     """Shared measurements for one garment."""
     def __init__(self, body, style, length):
-        self.body, self.length, self.cut = body, length, style.cut
+        self.body, self.style, self.length, self.cut = body, style, length, style.cut
         torso = body.co[body.region == 'torso']
         chest = torso[np.abs(torso[:, 2] - body.level(.7)) < 40 * body.mm]
         chest = chest if len(chest) > 4 else torso
@@ -822,6 +822,8 @@ def cut_hat(body, m):
     n = Vector((0, -.30 if 'flat' not in m.cut else -.1, -1)).normalized()
     cl.cut(face, n, lambda r, c: True)
     cl.tag_edge(lambda r, c: abs((c - face).dot(n)) < body.mm)
+    if m.cut.get('band'):
+        cl.cut(face - n * 46 * big * body.mm, -n, lambda r, c: True)
     return cl
 
 
@@ -839,6 +841,17 @@ def collar(cl, m, kind):
     elif kind == 'PEAK':
         cl.grow(((24, -3), (24, -5), (22, -7)),
                 lambda c: (max(0, 1 - back(c) * 3) ** .6, 1) if back(c) < .33 else (.12, .2))
+    elif kind == 'COWBOY':      # wide brim, rolled up at the sides
+        mid, half = (lo.x + hi.x) / 2, max((hi.x - lo.x) / 2, 1e-9)
+        side = lambda c: float(smoothstep((abs(c.x - mid) / half - .35) / .65))
+        cl.grow(((22, 6), (22, 15), (17, 20)), lambda c: (1 - .25 * side(c), side(c) * 1.25 - .2))
+    elif kind == 'SHIRT':       # stands up, folds over and ends in two points
+        mid, mm = cl.body.H['hips'].x, cl.body.mm
+        ends = lambda c: float(1 - smoothstep((c.y - lo.y) / (55 * mm))) * float(1 - smoothstep((abs(c.x - mid) - 25 * mm) / (45 * mm)))
+        up = lambda c: .35 + .65 * high(c)
+        cl.grow(((-1, 10), (0, 10)), lambda c: (1, up(c)))
+        cl.grow(((5, 1),))
+        cl.grow(((5, -13), (4, -13)), lambda c: (1 + .3 * ends(c), 1 + 1.0 * ends(c)))
     elif m.cut.get('vee', 0) > .1:
         cl.grow(kind, lambda c: (1, .25 + .75 * high(c)))
     else:
@@ -924,12 +937,23 @@ def loft_shoe(body, s, layer, top_mm):
     top = min(ankle.z + top_mm * mm, body.H[f'shin.{s}'].z - 25 * mm)
     step = ankle.z + 22 * mm
     count, rings, last = 44, [], None
+    names = np.isin(body.region, [f'foot.{s}', f'shin.{s}'])
+    pairs = np.array([e.vertices[:] for e in body.data.edges])
+    pairs = pairs[names[pairs].all(1)]
+    ends = body.co[pairs]
+
+    def slice_at(z):
+        """Where the leg crosses a level: exact, however few points the leg has."""
+        a, b = ends[:, 0], ends[:, 1]
+        hit = (a[:, 2] - z) * (b[:, 2] - z) < 0
+        a, b = a[hit], b[hit]
+        return a + (b - a) * ((z - a[:, 2]) / (b[:, 2] - a[:, 2]))[:, None]
     levels = list(np.linspace(top, step, max(2, int((top - step) / (22 * mm)) + 1))[:-1]) \
         if top > step + 20 * mm else []
     levels += list(np.linspace(min(top, step), sole, 14))
     foot_top = sole + (step - sole) * .4
     for z in levels:
-        near = pts[np.abs(pts[:, 2] - z) < (18 if z > step else 7) * mm]
+        near = slice_at(z) if z > step else pts[np.abs(pts[:, 2] - z) < 7 * mm]
         if len(near) < 8:
             near = pts[np.argsort(np.abs(pts[:, 2] - z))[:16]]
         centre = (near[:, :2].min(0) + near[:, :2].max(0)) / 2
@@ -947,7 +971,7 @@ def loft_shoe(body, s, layer, top_mm):
     return verts, faces, soles, top
 
 
-def make_sandal(body, s):
+def make_sandal(body, s, straps=(.30, .50)):
     """A shaped sole and two straps over the foot."""
     mm = body.mm
     foot = body.co[body.region == f'foot.{s}']
@@ -963,7 +987,7 @@ def make_sandal(body, s):
     soles = list(range(len(faces)))
     verts, faces = list(verts), list(faces)
     y0, y1 = foot[:, 1].min(), foot[:, 1].max()
-    for share in (.30, .50):
+    for share in straps:
         rows = []
         for step in (-13, -4, 5, 14):
             y = y0 + (y1 - y0) * share + step * mm
@@ -1011,8 +1035,115 @@ def make_tie(body, m):
 
 
 # -- Materials -----------------------------------------------------------------------------
-def fabric_material(name, color, color2, fabric, pattern, size):
+TAILORING = os.path.join(os.path.dirname(__file__), 'tailoring')
+WEAVE = {'COTTON': (.10, 9), 'SILK': (.05, 5), 'DENIM': (.16, 11), 'LEATHER': (.12, 14), 'WOOL': (.20, 60)}      # wrinkles: strength, size
+
+
+def fabric_material(name, color, color2, fabric, pattern, size, tailoring=None):
     """Fabric with an optional printed pattern that stays put while the cloth moves."""
+    mat = plain_material(name, color, color2, fabric, pattern, size)
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if not bsdf:
+        return mat
+    N, link = mat.node_tree.nodes.new, mat.node_tree.links.new
+    # Fine wrinkles, so that light does not slide over the cloth as if it were plastic
+    strength, freq = WEAVE[fabric]
+    coord, scale, noise, bump = (N(k) for k in ('ShaderNodeTexCoord', 'ShaderNodeVectorMath', 'ShaderNodeTexNoise', 'ShaderNodeBump'))
+    scale.operation, scale.inputs[1].default_value = 'MULTIPLY', size
+    noise.inputs['Scale'].default_value, noise.inputs['Distortion'].default_value = freq, 1.2 if freq < 50 else 0
+    noise.inputs['Detail'].default_value = 2
+    bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = strength * 2.2, .012 if freq < 50 else .002
+    link(coord.outputs['Generated'], scale.inputs[0])
+    link(scale.outputs[0], noise.inputs['Vector'])
+    link(noise.outputs[0], bump.inputs['Height'])
+    link(bump.outputs[0], bsdf.inputs['Normal'])
+    if tailoring and os.path.isfile(os.path.join(TAILORING, tailoring + '.webp')):      # seams, buttons, pockets...
+        from .cast import picture
+        base = bsdf.inputs['Base Color']
+        uv, tex, mix = N('ShaderNodeUVMap'), N('ShaderNodeTexImage'), N('ShaderNodeMixRGB')
+        uv.uv_map, tex.name = 'Tailoring', 'FIGDEN Tailoring'
+        tex.image, tex.extension = picture(os.path.join('..', 'tailoring', tailoring + '.webp')), 'CLIP'
+        mix.inputs[1].default_value = base.default_value
+        if base.links:
+            link(base.links[0].from_socket, mix.inputs[1])
+        link(uv.outputs[0], tex.inputs[0])
+        link(tex.outputs['Alpha'], mix.inputs[0])
+        link(tex.outputs['Color'], mix.inputs[2])
+        link(mix.outputs[0], base)
+    return mat
+
+
+def tailor_map(body, m, mesh, rows):
+    """Lay the drawing from tools/make_tailoring.py over a garment that is still in body space.
+    Left 4/10 is the front, the next 4/10 the back, the rest sleeves, from shoulder to cuff."""
+    co = np.array([v.co for v in mesh.vertices])
+    mm, mid = body.mm, body.H['hips'].x
+    low, high = body.level(0), body.level(1)
+    ankle = (body.H['foot.L'].z + body.H['foot.R'].z) / 2
+    z = np.where(co[:, 2] > low, (co[:, 2] - low) / (high - low) * 520, (co[:, 2] - low) / (low - ankle) * 860)
+    x = ((co[:, 0] - mid) / mm).clip(-317, 317)
+    region = np.array([body.region_of.get(max(r, key=r.get), '') if r else '' for r in rows])
+    middle = np.full(len(co), m.mid_y)          # what separates front from back
+    end = min(max(m.cut.get('sleeve', 0) or .3, .1) * (m.length if m.cut.get('sleeve', 0) < .9 else 1), .97)
+    arm, along, turn = np.zeros(len(co), bool), np.zeros(len(co)), np.zeros(len(co))
+    for s in SIDES:
+        joints = np.array([body.H[f'{n}.{s}'] for n in LEG])
+        own = np.isin(region, [f'thigh.{s}', f'shin.{s}', f'foot.{s}']) & (m.style.kind in ('BOTTOM', 'SUIT'))
+        middle[own] = np.interp(co[own, 2], joints[::-1, 2], joints[::-1, 1])
+        own = np.isin(region, [f'{n}.{s}' for n in ARM])
+        a, b, c = (np.array(body.H[f'{n}.{s}']) for n in ARM)
+        arm |= own
+        whole = np.linalg.norm(b - a) + np.linalg.norm(c - b)
+        done = 0.0
+        for p, q, name in ((a, b, ARM[0]), (b, c, ARM[1])):
+            part = own & np.isin(region, [f'{name}.{s}'] + ([f'hand.{s}'] if name == ARM[1] else []))
+            size = np.linalg.norm(q - p)
+            axis = (q - p) / size
+            off = co[part] - p
+            along[part] = ((done + off @ axis) / (whole * end)).clip(0, 1)
+            front = np.array((0, -1.0, 0)) - axis * -axis[1]
+            front /= np.linalg.norm(front)
+            side = np.cross(axis, front) * SIGN[s]
+            turn[part] = np.arctan2(off @ side, off @ front) / (2 * np.pi)
+            done += size
+    layer = mesh.uv_layers.new(name='Tailoring')
+    uv = np.zeros((len(mesh.loops), 2), np.float32)
+    v_body = 1 - (660 - z) / 1580
+    for p in mesh.polygons:
+        i, loops = list(p.vertices), slice(p.loop_start, p.loop_start + p.loop_total)
+        if arm[i].sum() * 2 > len(i):
+            a = turn[i]
+            a = a - np.round(a - a[0])          # all corners on the same side of the join
+            a = a - np.floor(a.mean())
+            uv[loops] = np.column_stack([.8 + .2 * a.clip(0, 1), 1 - along[i]])
+        elif (co[i, 1] - middle[i]).mean() < 0:
+            uv[loops] = np.column_stack([.2 + x[i] / 1600, v_body[i]])
+        else:
+            uv[loops] = np.column_stack([.6 - x[i] / 1600, v_body[i]])
+    layer.data.foreach_set('uv', uv.ravel())
+
+
+def shoe_map(body, mesh):
+    """Shoes: left half seen from above, right half from the side."""
+    co = np.array([v.co for v in mesh.vertices])
+    layer = mesh.uv_layers.new(name='Tailoring')
+    uv = np.zeros((len(mesh.loops), 2), np.float32)
+    right = co[:, 0] < body.H['hips'].x
+    px = np.zeros((len(co), 4))
+    for own, k in ((~right, 1), (right, -1)):
+        foot = co[own & (co[:, 2] < co[:, 2].min() + 70 * body.mm)]
+        lo, hi = foot.min(0), foot.max(0)
+        along = (co[own, 1] - lo[1]) / (hi[1] - lo[1])
+        px[own] = np.column_stack([250 + k * (co[own, 0] - (lo[0] + hi[0]) / 2) / (hi[0] - lo[0]) * 400, 150 + 800 * along,
+                                   510 + 480 * along, 950 - (co[own, 2] - lo[2]) / body.mm * 2.6])
+    for p in mesh.polygons:
+        i, loops = list(p.vertices), slice(p.loop_start, p.loop_start + p.loop_total)
+        a = px[i][:, :2] if p.normal.z > .5 else px[i][:, 2:]
+        uv[loops] = np.column_stack([a[:, 0] / 1000, 1 - a[:, 1] / 1000])
+    layer.data.foreach_set('uv', uv.clip(0, 1).ravel())
+
+
+def plain_material(name, color, color2, fabric, pattern, size):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, 1)
     if mat.node_tree is None:
@@ -1099,14 +1230,57 @@ def fabric_material(name, color, color2, fabric, pattern, size):
         fac = n.outputs[1]
     elif pattern == 'STRIPES':
         fac = bands('Z', 7)
+    elif pattern == 'HOOPS':
+        fac = bands('Z', 3.6)
+    elif pattern == 'PIN':
+        fac, sharp = bands('X', 15), (.78, .86)
+    elif pattern == 'OMBRE':
+        part = N('ShaderNodeSeparateXYZ')
+        link(coord.outputs['Generated'], part.inputs[0])
+        fac, sharp = part.outputs['Z'], (.12, .85)
+    elif pattern in ('GINGHAM', 'SHUKA', 'PLAID'):
+        a, b = (bands(d, {'GINGHAM': 9, 'SHUKA': 4.4, 'PLAID': 5.5}[pattern]) for d in 'XZ')
+        half = N('ShaderNodeMath')
+        half.operation, half.inputs[1].default_value = 'MULTIPLY', .5
+        square = []
+        for band in (a, b):
+            n = N('ShaderNodeMath')
+            n.operation, n.inputs[1].default_value = 'GREATER_THAN', .5 if pattern == 'GINGHAM' else .74 if pattern == 'SHUKA' else .6
+            link(band, n.inputs[0])
+            square.append(n.outputs[0])
+        link(combine(*square, 'ADD'), half.inputs[0])
+        fac, sharp = half.outputs[0], (0, 1)
+    elif pattern == 'DOTS':
+        n, _ = texture('ShaderNodeTexVoronoi', 17)
+        n.inputs['Randomness'].default_value = 0
+        invert = N('ShaderNodeMath')
+        invert.operation, invert.inputs[0].default_value = 'SUBTRACT', 1
+        link(n.outputs['Distance'], invert.inputs[1])
+        fac, sharp = invert.outputs[0], (.63, .65)
+    elif pattern == 'LEOPARD':
+        n, _ = texture('ShaderNodeTexNoise', 14)
+        bent = N('ShaderNodeVectorMath')
+        bent.operation, bent.inputs[2].default_value = 'MULTIPLY_ADD', (0, 0, 0)
+        bent.inputs[1].default_value = (.05, .05, .05)
+        link(n.outputs[1], bent.inputs[0])
+        link(scale.outputs[0], bent.inputs[2])
+        cell = N('ShaderNodeTexVoronoi')
+        cell.inputs['Scale'].default_value = 26
+        link(bent.outputs[0], cell.inputs['Vector'])
+        ring = N('ShaderNodeMath')
+        ring.operation = 'COMPARE'
+        ring.inputs[1].default_value, ring.inputs[2].default_value = .33, .085
+        link(cell.outputs['Distance'], ring.inputs[0])
+        fac = ring.outputs[0]
+    elif pattern == 'KENTE':        # woven blocks: stripes that change direction
+        n, _ = texture('ShaderNodeTexChecker', 9)
+        pick = N('ShaderNodeMix')
+        link(n.outputs[1], pick.inputs[0])
+        link(bands('X', 14), pick.inputs[2])
+        link(bands('Z', 14), pick.inputs[3])
+        fac = pick.outputs[0]
     elif pattern == 'QUILT':
         fac, sharp = bands('Z', 4.5), (.02, .10)
-    elif pattern == 'PLAID':
-        fac, sharp = combine(bands('X', 5), bands('Z', 5), 'ADD'), (.35, .75)
-        scale_half = N('ShaderNodeMath')
-        scale_half.operation, scale_half.inputs[1].default_value = 'MULTIPLY', .5
-        link(fac, scale_half.inputs[0])
-        fac = scale_half.outputs[0]
     elif pattern in ('FLOWERS', 'AFRICAN'):
         n = N('ShaderNodeTexVoronoi')
         n.inputs['Scale'].default_value = 16 if pattern == 'FLOWERS' else 11
@@ -1139,11 +1313,11 @@ def fabric_material(name, color, color2, fabric, pattern, size):
             fac, sharp = ring.outputs[0], (.055, .07)
     else:       # CAMO, DENIM
         n = N('ShaderNodeTexNoise')
-        n.inputs['Scale'].default_value = 9 if pattern == 'CAMO' else 160
+        n.inputs['Scale'].default_value = 9 if pattern == 'CAMO' else 260
         link(scale.outputs[0], n.inputs['Vector'])
         fac, sharp = n.outputs[0], ((.49, .52) if pattern == 'CAMO' else (.25, .85))
         if pattern == 'DENIM':
-            color2 = tuple(min(c * 2.2 + .02, 1) for c in color)
+            color2 = tuple(min(c * 1.6 + .012, 1) for c in color)
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = sharp
     link(fac, ramp.inputs[0])
     link(ramp.outputs[0], mix.inputs[0])
@@ -1161,7 +1335,7 @@ def style_of(obj):
 
 def gap_of(style):
     """Distance (metres on an adult) physics keeps from the skin: outer layers further out."""
-    return .0015 + .0022 * style.order
+    return .0014 + .0014 * style.order
 
 
 def surface(body, obj):
@@ -1246,7 +1420,7 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
     m, kind, cut, mm = Cut(body, style, length), style.kind, style.cut, body.mm
     main = tuple(color or style.color)
     cloth = fabric or style.fabric
-    layer = (gap_of(style) * 1000 + 5) * mm
+    layer = (gap_of(style) * 1000 + 3.5) * mm
     room = style.ease * mm * looseness * 1.6
     body.under, body.under_points = [], []
     for old in garments(body.rig):
@@ -1330,14 +1504,19 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
     else:
         parts, faces, trim = [], [], []
         for s in SIDES:
-            v, f, soles, top = (make_sandal(body, s) if cut.get('sandal') else
+            v, f, soles, top = (make_sandal(body, s, cut.get('straps', (.30, .50))) if cut.get('sandal') else
                                  loft_shoe(body, s, 7 * mm, cut['top']))
             base = sum(map(len, parts))
             trim += [len(faces) + i for i in soles]
             faces += [tuple(i + base for i in q) for q in f]
             parts.append(v)
             near = np.isin(body.region, [f'foot.{s}', f'shin.{s}'])
-            hide += list(body.ids[near & (body.co[:, 2] < top - 18 * mm)])
+            # Hiding a point hides every face around it, so all its neighbours have to be inside too.
+            pairs = np.array([e.vertices[:] for e in body.data.edges])
+            reach = body.co[:, 2].copy()
+            np.maximum.at(reach, pairs[:, 0], body.co[pairs[:, 1], 2])
+            np.maximum.at(reach, pairs[:, 1], body.co[pairs[:, 0], 2])
+            hide += list(body.ids[near & (reach < top - 8 * mm)])
         verts = np.vstack(parts)
         rows = smooth_weights(sample_weights(body, verts), faces, 6)
         mesh = bpy.data.meshes.new(style.label)
@@ -1346,6 +1525,8 @@ def make(context, body, key, looseness=.5, length=1.0, color=None, fabric=None, 
             mesh.polygons[i].material_index = 1
     if kind in ('SHOES', 'HAT') or not physics:
         pin = None
+    if style.key in DETAILS:
+        shoe_map(body, mesh) if kind == 'SHOES' else tailor_map(body, m, mesh, rows)
     obj = finish(context, body, style, mesh, rows, main, cloth, pin, loose)
     obj['figden_loose'], obj['figden_length'] = looseness, length
     obj['figden_color'], obj['figden_fabric'], obj['figden_physics'] = main, cloth, physics
@@ -1522,6 +1703,15 @@ def join_skirt(body, m, mesh, rows, pin, top, layer, start):
         old_faces = [tuple(p.vertices) for p in mesh.polygons]
         slots = [p.material_index for p in mesh.polygons]
         bpy.data.meshes.remove(mesh)
+        used = {}
+        for f in old_faces:
+            for i, j in zip(f, f[1:] + f[:1]):
+                used[frozenset((i, j))] = used.get(frozenset((i, j)), 0) + 1
+        rim = {i for e, n in used.items() if n == 1 for i in e}
+        for i in rim:               # a straight seam
+            if abs(old[i][2] - (top - 10 * body.mm)) < 22 * body.mm and not body.region_of.get(
+                    max(rows[i], key=rows[i].get, default='') if rows[i] else '', '').startswith(ARM):
+                old[i] = (old[i][0], old[i][1], top - 10 * body.mm)
         if m.cut.get('loose'):      # ease the bodice out to meet the skirt without a step
             hoop = verts[ring == 0]
             centre = hoop[:, :2].mean(0)
@@ -1535,7 +1725,7 @@ def join_skirt(body, m, mesh, rows, pin, top, layer, start):
                     continue
                 d = np.array(c[:2]) - centre
                 want = np.interp(np.arctan2(d[1], d[0]), angle[order], radius[order],
-                                 period=2 * np.pi) + 2 * body.mm
+                                 period=2 * np.pi) + .2 * body.mm
                 have = max(np.linalg.norm(d), 1e-9)
                 d = centre + d * ((have + (want - have) * w) / have)
                 old[i] = (d[0], d[1], c[2])

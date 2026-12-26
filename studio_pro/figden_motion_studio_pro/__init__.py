@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 10, 0),
+    'version': (1, 11, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -25,7 +25,8 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        FloatVectorProperty, IntProperty, PointerProperty, StringProperty)
 from bpy.types import Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ImportHelper
-from . import (rigmap, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
+from mathutils import Euler, Vector
+from . import (rigmap, limbs, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
                styles, wardrobe, cast, scenery, library)
 
 
@@ -90,7 +91,7 @@ def pack_items(self, context):
 
 def outfit_items(self, context):
     if self.who not in _OUTFITS:        # Blender needs these strings kept alive
-        _OUTFITS[self.who] = [(k, o[0], ', '.join(styles.STYLES[i].label for i in o[2]), n)
+        _OUTFITS[self.who] = [(k, o[0], ', '.join(styles.STYLES[styles.item(i)[0]].label for i in o[2]), n)
                               for n, (k, o) in enumerate((k, o) for k, o in styles.OUTFITS.items()
                                                          if self.who in o[1])]
     return _OUTFITS[self.who]
@@ -126,7 +127,9 @@ def simplify(scene):
 PERSON_TABS = (('FACE', 'Face', 'Shape of the head'), ('EYES', 'Eyes', 'Eyes and eyebrows'), ('NOSE', 'Nose', ''),
                ('MOUTH', 'Mouth', ''), ('MORE', 'Ears', 'Ears, and small differences between left and right'),
                ('MIX', 'Mix', 'Heritage, masculine and feminine'), ('BODY', 'Body', 'Height and build'),
-               ('LOOK', 'Look', 'Skin, hair, beard, glasses and eyes'))
+               ('LOOK', 'Look', 'Skin, hair, beard, glasses and eyes'),
+               ('MAKEUP', 'Make-Up', 'Lipstick, eye shadow, blush, eyeliner and freckles'),
+               ('LIMBS', 'Limbs', 'Hands, fingers, claws, feet, toes, arms, legs and head size'))
 
 
 class FIGDENPRO_Settings(PropertyGroup):
@@ -153,6 +156,11 @@ class FIGDENPRO_Settings(PropertyGroup):
         ('ADD', 'Add to Sequence', 'The motion is added after the previous one')))
     pack: EnumProperty(name='Pack', items=pack_items)
     person_tab: EnumProperty(name='Shape', items=PERSON_TABS)
+    find: StringProperty(name='Find', description='Type a word to find a motion in all groups, for example walk, dance or phone',
+                         options={'TEXTEDIT_UPDATE'})
+    wear_what: EnumProperty(name='Show', items=(('OUTFITS', 'Outfits', 'Complete outfits: one click dresses the character'),
+                                                ('ITEMS', 'Single Items', 'Shirts, trousers, shoes and so on, one at a time')))
+    outfit_group: EnumProperty(name='Outfits', items=[(k, v, '') for k, v in styles.GROUPS])
     roots: EnumProperty(name='Heritage', items=shaping.ROOTS, description='Which faces New Face may invent')
     variety: FloatProperty(name='Variety', description='How far new faces differ from the average', default=1,
                            min=.2, max=1.6, subtype='FACTOR')
@@ -438,6 +446,16 @@ def put_on(context, rig, mesh, clothes):
     wardrobe.lighten(context.scene, rig)
 
 
+def move_again(context, s, rig):
+    """The same motion, worked out for new proportions."""
+    key = rig.get('figden_motion')
+    action = rig.animation_data.action if rig.animation_data else None
+    if key in motions.LIBRARY and action and action.get('figden_motion') == key:
+        frame, s.category, s.motion = context.scene.frame_current, motions.LIBRARY[key].category, key
+        FIGDENPRO_OT_motion.run(None, context, s)
+        context.scene.frame_set(frame)
+
+
 def refit_all(context, s, rig):
     worn = sorted((o for o in wardrobe.garments(rig) if wardrobe.style_of(o)),
                   key=lambda o: wardrobe.style_of(o).order)
@@ -453,19 +471,41 @@ def refit_all(context, s, rig):
     return len(clothes)
 
 
+def dress_up(context, s, body, outfit):
+    """Take everything off and put on a complete outfit."""
+    for old in wardrobe.garments(body.rig):
+        wardrobe.take_off(body.rig, old)
+    name, _, items, _ = styles.OUTFITS[outfit]
+    how = dict(tailoring(s), length=1.0)
+    for key, color in sorted(map(styles.item, items), key=lambda i: styles.STYLES[i[0]].order):
+        wardrobe.wear(context, body, key, **dict(how, color=color))
+    return f'{name} outfit fitted'
+
+
 class FIGDENPRO_OT_outfit(Dressing, Operator):
     """Put on a complete outfit, made to measure. Replaces what is worn"""
     bl_idname = 'figden_pro.wear_outfit'
     bl_label = 'Wear Outfit'
 
+    outfit: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        found = styles.OUTFITS.get(properties.outfit)
+        return ', '.join(styles.STYLES[styles.item(i)[0]].label for i in found[2]) if found else cls.__doc__
+
     def dress(self, context, s, body):
-        for old in wardrobe.garments(body.rig):
-            wardrobe.take_off(body.rig, old)
-        name, _, items = styles.OUTFITS[s.outfit]
-        how = dict(tailoring(s), length=1.0, color=None)
-        for key in sorted(items, key=lambda k: styles.STYLES[k].order):
-            wardrobe.wear(context, body, key, **how)
-        return f'{name} outfit fitted'
+        return dress_up(context, s, body, self.outfit or s.outfit)
+
+
+class FIGDENPRO_OT_any_outfit(Dressing, Operator):
+    """Try on something else from this group. Click again for another one"""
+    bl_idname = 'figden_pro.any_outfit'
+    bl_label = 'Surprise Me'
+
+    def dress(self, context, s, body):
+        return dress_up(context, s, body, random.choice(
+            [k for k, o in styles.OUTFITS.items() if o[3] == s.outfit_group and s.who in o[1]]))
 
 
 class FIGDENPRO_OT_wear(Dressing, Operator):
@@ -612,11 +652,55 @@ class FIGDENPRO_OT_surprise(Base, Operator):
     def run(self, context, s):
         rig = need_person(context, s)
         number = shaping.surprise(rig, None, s.roots, s.variety, self.only)
-        if self.only in ('', 'BODY'):
+        if self.only in ('', 'BODY', 'LIMBS'):
             refit_all(context, s, rig)
+            move_again(context, s, rig)
         else:
             shaping.tidy(context, rig)
         return 'Changed' if self.only else f'This is person number {number}'
+
+
+class FIGDENPRO_OT_face_part(Base, Operator):
+    """Change just this part of the face. Fine-tune it with the sliders below"""
+    bl_idname = 'figden_pro.face_part'
+    bl_label = 'Choose Part'
+
+    tab: StringProperty(options={'SKIP_SAVE'})
+    part: StringProperty(options={'SKIP_SAVE'})
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        shaping.choose_part(rig, self.tab, self.part)
+        if self.tab == 'LIMBS':
+            refit_all(context, s, rig)
+            move_again(context, s, rig)
+        shaping.tidy(context, rig)
+        return f'{self.part} chosen'
+
+
+class FIGDENPRO_OT_look_at_face(Base, Operator):
+    """Move the view close to the face and show skin, hair and make-up as they are"""
+    bl_idname = 'figden_pro.look_at_face'
+    bl_label = 'Look at Face'
+
+    def run(self, context, s):
+        rig = need_person(context, s)
+        body = shaping.members(rig)[1]
+        size = cast.meta()['cast'][rig['figden_character']]['head'] * max(v.co.z for v in body.data.vertices) * rig.matrix_world.to_scale().z
+        head = rig.pose.bones['head']
+        view = getattr(context.space_data, 'region_3d', None)
+        if view is None:
+            view = next((a.spaces.active.region_3d for a in getattr(context.screen, 'areas', ()) if a.type == 'VIEW_3D'), None)
+        if view is None:
+            raise ValueError('Open a 3D view first')
+        view.view_perspective = 'PERSP'
+        view.view_location = rig.matrix_world @ head.head + Vector((0, 0, size * .42))
+        view.view_rotation = (rig.matrix_world.to_quaternion() @ Euler((1.5708, 0, .25)).to_quaternion())
+        view.view_distance = size * 2.6
+        shading = getattr(context.space_data, 'shading', None)
+        if shading and shading.type in ('SOLID', 'WIREFRAME'):
+            shading.type = 'MATERIAL'
+        return 'Looking at the face'
 
 
 class FIGDENPRO_OT_use_number(Base, Operator):
@@ -628,6 +712,7 @@ class FIGDENPRO_OT_use_number(Base, Operator):
         rig = need_person(context, s)
         shaping.surprise(rig, rig.figden_pro_person.number, s.roots, s.variety)
         refit_all(context, s, rig)
+        move_again(context, s, rig)
         return f'This is person number {rig.figden_pro_person.number}'
 
 
@@ -644,9 +729,11 @@ class FIGDENPRO_OT_random_person(Base, Operator):
         s.character = rig
         number = shaping.surprise(rig, None, s.roots, s.variety)
         if s.dressed:
-            some = [k for k, v in people.items() if v['sex'] == people[key]['sex']
-                    and (v['age'] == 'child') == (people[key]['age'] == 'child')]
-            put_on(context, rig, mesh, [(c, {}) for c in people[random.choice(sorted(some))]['outfit']])
+            who = 'M' if people[key]['sex'] == 'male' else 'W'
+            groups = ('EVERYDAY',) if people[key]['age'] == 'child' else ('EVERYDAY', 'STREET', 'OFFICE', 'PARTY', 'AFRICAN', 'SEASON')
+            look = random.choice([o[2] for o in styles.OUTFITS.values() if who in o[1] and o[3] in groups])
+            put_on(context, rig, mesh, [(k, {'color': c}) for k, c in sorted(
+                map(styles.item, look), key=lambda i: styles.STYLES[i[0]].order)])
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
         return f"New person added, number {number}, made from {people[key]['label']}"
@@ -661,16 +748,19 @@ class FIGDENPRO_OT_reset_person(Base, Operator):
         rig = need_person(context, s)
         shaping.set_values(rig, {})
         refit_all(context, s, rig)
+        move_again(context, s, rig)
         return 'Original person restored'
 
 
 class FIGDENPRO_OT_fit_again(Base, Operator):
-    """Make the clothes again so they fit the new body. Their style, colour, fabric and size settings stay"""
+    """Make the clothes and the motion again for the new body. Style, colour, fabric and size settings stay"""
     bl_idname = 'figden_pro.fit_again'
-    bl_label = 'Fit Clothes to New Body'
+    bl_label = 'Fit Clothes and Motion'
 
     def run(self, context, s):
-        n = refit_all(context, s, need_person(context, s))
+        rig = need_person(context, s)
+        n = refit_all(context, s, rig)
+        move_again(context, s, rig)
         return f'{n} item(s) fitted to the new body' if n else 'Nothing worn that needs fitting'
 
 
@@ -947,6 +1037,7 @@ class FIGDENPRO_OT_motion(Base, Operator):
         action = motions.apply_motion(rig, s.motion, fps_of(context.scene), start=start,
                                       **options(context, s))
         drop_unused(old)
+        rig['figden_motion'] = action['figden_motion'] = s.motion
         fit(context, s, *action.frame_range)
         context.scene.frame_set(start)
         return (f'{motions.LIBRARY[s.motion].label}: '
@@ -1189,6 +1280,7 @@ class FIGDENPRO_PT_person(Tab, Panel):
             row = col.row(align=True)
             row.scale_y = 1.4
             row.operator('figden_pro.surprise', text='New Face', icon='FILE_REFRESH').only = ''
+            row.operator('figden_pro.look_at_face', text='', icon='ZOOM_IN')
             row.operator('figden_pro.reset_person', text='', icon='LOOP_BACK')
             row = col.row(align=True)
             row.prop(p, 'number')
@@ -1199,12 +1291,34 @@ class FIGDENPRO_PT_person(Tab, Panel):
             for tab in PERSON_TABS:
                 grid.prop_enum(s, 'person_tab', tab[0])
             child = cast.meta()['cast'][rig['figden_character']]['age'] == 'child'
+            ready = shaping.LOOKS if s.person_tab == 'MAKEUP' else limbs.SHAPES if s.person_tab == 'LIMBS' else shaping.PARTS.get(s.person_tab, ())
+            if ready:
+                grid = col.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+                for name in ready:
+                    op = grid.operator('figden_pro.face_part', text=name)
+                    op.tab, op.part = s.person_tab, name
             sub = col.column(align=True)
             if s.person_tab == 'LOOK':
                 sub = col.column()
-                for name in ('photo', 'skin', 'hair_style', 'hair', 'hair_color', 'beard', 'glasses', 'eyes'):
-                    if (name != 'hair_color' or p.hair == 'CUSTOM') and (name != 'beard' or not child):
+                for name in ('photo', 'skin', 'hair_style', 'hair', 'hair_color', 'beard', 'glasses', 'eyes', 'eye_color'):
+                    if (name != 'hair_color' or p.hair == 'CUSTOM') and (name != 'eye_color' or p.eyes == 'CUSTOM') \
+                            and (name != 'beard' or not child):
                         sub.prop(p, name)
+            elif s.person_tab == 'MAKEUP':
+                for name, (_, _, color, _) in shaping.MAKEUP.items():
+                    row = sub.row(align=True)
+                    row.prop(p, name, slider=True)
+                    if isinstance(color, str):
+                        part = row.row(align=True)
+                        part.ui_units_x = 2
+                        part.prop(p, color, text='')
+            elif s.person_tab == 'LIMBS':
+                group = ''
+                for name, (_, title, _) in limbs.SLIDERS.items():
+                    if title != group:
+                        group = title
+                        sub.label(text=title)
+                    sub.prop(p, name, slider=True)
             elif s.person_tab == 'MIX':
                 for name in shaping.GROUPS['MIX']:
                     sub.prop(p, name, slider=True)
@@ -1215,7 +1329,7 @@ class FIGDENPRO_PT_person(Tab, Panel):
                     sub.prop(p, item['id'], slider=True)
             title = next(tab[1] for tab in PERSON_TABS if tab[0] == s.person_tab)
             col.operator('figden_pro.surprise', text=f'Change Only {title}', icon='FILE_REFRESH').only = s.person_tab
-            if s.person_tab == 'BODY':
+            if s.person_tab in ('BODY', 'LIMBS'):
                 col.operator('figden_pro.fit_again', icon='MOD_CLOTH')
             row = col.row(align=True)
             row.prop(s, 'person_name', text='')
@@ -1278,11 +1392,14 @@ class FIGDENPRO_PT_animate(Tab, Panel):
         col.row().prop(s, 'click', expand=True)
         col.row().prop(s, 'playback', expand=True)
         col.prop(s, 'speed', text='Motion Speed')
-        col.grid_flow(columns=4, align=True).prop(s, 'category', expand=True)
+        col.prop(s, 'find', text='', icon='VIEWZOOM')
+        word = s.find.strip().lower()
+        if not word:
+            col.grid_flow(columns=4, align=True).prop(s, 'category', expand=True)
         grid = col.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
         grid.scale_y = 1.25
         for m in motions.LIBRARY.values():
-            if m.category == s.category:
+            if word in f'{m.label} {m.info} {m.category}'.lower() if word else m.category == s.category:
                 grid.operator('figden_pro.do_motion', text=m.label).motion = m.key
         col.operator('screen.animation_play', text='Play / Stop', icon='PLAY')
 
@@ -1338,18 +1455,28 @@ class FIGDENPRO_PT_wardrobe(Tab, Panel):
         row = col.row()
         row.scale_y = 1.2
         row.prop(s, 'who', expand=True)
-        row = col.row(align=True)
-        row.prop(s, 'outfit', text='')
-        row.operator('figden_pro.wear_outfit', text='Wear Outfit', icon='MOD_CLOTH')
-        col.grid_flow(columns=3, align=True).prop(s, 'part', expand=True)
-        grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
-        for style in styles.listing(s.part, s.who):
-            cell = grid.column(align=True)
-            icon = picture(style.key)
-            if icon:
-                cell.template_icon(icon_value=icon, scale=4.2)
-            cell.operator('figden_pro.wear', text=style.label,
-                          depress=style.key in on).style = style.key
+        col.row().prop(s, 'wear_what', expand=True)
+        if s.wear_what == 'OUTFITS':
+            col.grid_flow(columns=4, align=True).prop(s, 'outfit_group', expand=True)
+            col.operator('figden_pro.any_outfit', icon='FILE_REFRESH')
+            grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
+            for key, (label, who, _, group) in styles.OUTFITS.items():
+                if group == s.outfit_group and s.who in who:
+                    cell = grid.column(align=True)
+                    icon = picture(f'OUTFIT_{key}_{s.who}')
+                    if icon:
+                        cell.template_icon(icon_value=icon, scale=5.4)
+                    cell.operator('figden_pro.wear_outfit', text=label).outfit = key
+        else:
+            col.grid_flow(columns=3, align=True).prop(s, 'part', expand=True)
+            grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
+            for style in styles.listing(s.part, s.who):
+                cell = grid.column(align=True)
+                icon = picture(style.key)
+                if icon:
+                    cell.template_icon(icon_value=icon, scale=4.2)
+                cell.operator('figden_pro.wear', text=style.label,
+                              depress=style.key in on).style = style.key
         if worn:
             box = col.box().column(align=True)
             for o in worn:
@@ -1490,11 +1617,11 @@ class FIGDENPRO_PT_pose(Tab, Panel):
 
 
 CLASSES = (FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
-           FIGDENPRO_OT_quick, FIGDENPRO_OT_do_motion, FIGDENPRO_OT_outfit, FIGDENPRO_OT_wear,
+           FIGDENPRO_OT_quick, FIGDENPRO_OT_do_motion, FIGDENPRO_OT_outfit, FIGDENPRO_OT_any_outfit, FIGDENPRO_OT_wear,
            FIGDENPRO_OT_refit, FIGDENPRO_OT_fit_own, FIGDENPRO_OT_import_clothes,
            FIGDENPRO_OT_take_off, FIGDENPRO_OT_bake, FIGDENPRO_OT_character, FIGDENPRO_OT_add_pack, FIGDENPRO_OT_credit, FIGDENPRO_OT_scenery, FIGDENPRO_OT_my_character,
            FIGDENPRO_OT_remove_pack, FIGDENPRO_OT_face,
-           FIGDENPRO_OT_blink, FIGDENPRO_OT_surprise, FIGDENPRO_OT_use_number, FIGDENPRO_OT_random_person,
+           FIGDENPRO_OT_blink, FIGDENPRO_OT_surprise, FIGDENPRO_OT_use_number, FIGDENPRO_OT_face_part, FIGDENPRO_OT_look_at_face, FIGDENPRO_OT_random_person,
            FIGDENPRO_OT_reset_person, FIGDENPRO_OT_fit_again,
            FIGDENPRO_OT_save_person, FIGDENPRO_OT_my_person, FIGDENPRO_OT_forget_person,
            FIGDENPRO_OT_edit_map, FIGDENPRO_OT_reset_map, FIGDENPRO_OT_motion, FIGDENPRO_OT_seq_add,
@@ -1514,7 +1641,7 @@ def register():
     bpy.types.Object.figden_pro_bones = CollectionProperty(type=FIGDENPRO_BoneSlot)
     PICTURES['all'] = found = bpy.utils.previews.new()
     folder = os.path.join(os.path.dirname(__file__), 'thumbnails')
-    for key in [*styles.STYLES, *('CAST_' + k for k in cast.meta().get('cast', {})),
+    for key in [*styles.STYLES, *(f'OUTFIT_{k}_{w}' for k, o in styles.OUTFITS.items() for w in o[1]), *('CAST_' + k for k in cast.meta().get('cast', {})),
                 *('SCENE_' + k for k in scenery.ITEMS)]:
         path = os.path.join(folder, key + '.png')
         if os.path.isfile(path):

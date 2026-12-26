@@ -2,7 +2,7 @@
 import re
 import bpy
 from . import sequence
-from . import moves  # noqa: F401  (registers its motions in LIBRARY)
+from . import moves, moves_more  # noqa: F401  (register their motions in LIBRARY)
 from .motions import LIBRARY
 
 # (motion, repeats). Ready-made scenes for one-click animation.
@@ -57,6 +57,10 @@ WORDS = {
     'SQUATS': 'squat squats exercise', 'JUMPING_JACKS': 'jumping_jacks star_jumps',
     'STRETCH': 'stretch stretching', 'GUITAR': 'guitar', 'DJ': 'dj',
 }
+# Everything else answers to its own name.
+for _k, _m in LIBRARY.items():
+    if _k not in WORDS:
+        WORDS[_k] = re.sub(r'[^a-z0-9]+', '_', _m.label.lower()).strip('_')
 PHRASES = sorted(((w.replace('_', ' '), key) for key, words in WORDS.items()
                   for w in words.split()), key=lambda p: -len(p[0]))
 SHORT = {'JOG': 4, 'CATWALK': 3, 'HAPPY_WALK': 3, 'TIRED_WALK': 2, 'LIMP': 2, 'SIDE_STEP': 4,

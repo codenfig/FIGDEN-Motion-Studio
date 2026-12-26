@@ -13,9 +13,9 @@ from .solver import (Arm, Foot, Pose, Skeleton, assign_action, rest_passive_bone
                      rot, write_action)
 
 LIBRARY = OrderedDict()
-CATEGORIES = (('LOCOMOTION', 'Locomotion'), ('HIPHOP', 'Hip-Hop'), ('DANCE', 'Dance'),
-              ('GESTURE', 'Gestures'), ('EMOTION', 'Emotion'), ('PERFORMANCE', 'Performance'),
-              ('ACTION', 'Action'))
+CATEGORIES = (('LOCOMOTION', 'Walk'), ('DANCE', 'Dance'), ('AFRICAN', 'African'), ('HIPHOP', 'Hip-Hop'),
+              ('GESTURE', 'Gestures'), ('EMOTION', 'Emotion'), ('IDLE', 'Rest'), ('PERFORMANCE', 'Music'),
+              ('SPORT', 'Sport'), ('FIGHT', 'Fight'), ('WORK', 'Work'), ('ACTION', 'Action'))
 
 
 class Motion:

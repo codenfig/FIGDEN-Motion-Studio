@@ -1,6 +1,7 @@
 """Render the wardrobe pictures: python tests/thumbnails.py [first:last]"""
 from render import *
 a, b = map(int, (sys.argv[1] if len(sys.argv) > 1 else '0:999').split(':'))
+only = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 folder = os.path.join(os.path.dirname(__file__), '..', 'figden_motion_studio_pro', 'thumbnails')
 os.makedirs(folder, exist_ok=True)
 from figden_motion_studio_pro import styles
@@ -12,7 +13,7 @@ for sex in ('male', 'female'):
     sc.world.node_tree.nodes['Background'].inputs[0].default_value = (.75, .78, .85, 1)
     W = f.wardrobe; body = W.Body(bpy.context, ob, rig); ob.hide_render = True
     for i, (k, s) in enumerate(styles.STYLES.items()):
-        if not a <= i < b or (sex == 'male') != ('M' in s.who): continue
+        if not a <= i < b or (only and k not in only) or (sex == 'male') != ('M' in s.who): continue
         W.wear(bpy.context, body, k, physics=False)
         o = W.garments(rig)[0]; pts = [o.matrix_world @ v.co for v in o.data.vertices]
         if s.kind == 'SHOES': pts = [p for p in pts if p.x > 0]

@@ -4,13 +4,13 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio_pro-1.10.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio_pro-1.11.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
 3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.10.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.9, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.11.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.10, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 
@@ -27,9 +27,9 @@ To use your own character instead, select it and click the eyedropper in **Chara
 | Character | Choose any character, auto-rig a mesh, correct bone recognition |
 | Characters | 12 rigged people with realistic photographic faces, real hair, 6 expressions, automatic blinking and a talking mouth |
 | My Characters | Add a character pack you own: the ZIP as downloaded, or an FBX, GLB, OBJ or BLEND file |
-| Animate | 60 one-click motions: walking, dance, hip-hop, gestures, emotions, action |
+| Animate | 291 one-click motions in 12 groups: walks, dance, African dance, hip-hop, gestures, emotions, rest, music, sport, fight, work, action. Type a word to find one |
 | Ready-Made Scenes | 11 complete scenes, or type your own: `walk 4, wave, dance 10 seconds, bow` |
-| Wardrobe | 118 styles and 18 outfits for women and men, cut to fit whoever wears them, with cloth physics |
+| Wardrobe | 141 complete outfits (109 for women, 90 for men, many for both) in 8 groups and 218 single garments, cut to fit whoever wears them, with cloth physics |
 | Sequence | Chain motions with crossfades |
 | Motion Capture | Import BVH or FBX, or copy animation from another rig |
 | Pose and IK | IK handles, IK/FK switching, pose keying |
@@ -42,7 +42,9 @@ To use your own character instead, select it and click the eyedropper in **Chara
 - **Fast** playback runs at full speed without calculating cloth physics, the thickness of fabric, or subdivision. Renders still use thickness and subdivision. Click **Bake Cloth Physics** to see the physics at full speed and to have it in your render. Clothes that are not baked simply follow the body.
 - **Live Cloth** calculates physics while playing. It is much slower, and has to play from the first frame.
 - **Create a Person** makes new people without end. **Add a New Person** adds a man, woman or child nobody has seen before; **New Face** turns the chosen character into someone new. Every person has a **Face Number**: the same character, number, Heritage and Variety always give the same person. **Change Only ...** renews one tab and keeps the rest.
-- By hand there are 61 face sliders, 4 for the body plus height, a mix of African, Asian and European features, masculine and feminine, 25 skins with a skin tone slider, 21 hairstyles, 4 beards, 5 pairs of glasses, and hair and eye colours. After changing the body by hand, click **Fit Clothes to New Body**, then the motion again. **Save** keeps a person, with clothes, for all your projects.
+- **Choose parts of the face**: the Face, Eyes, Nose, Mouth and Ears tabs have ready-made shapes, for example a button nose, almond eyes or full lips. One click changes that part and nothing else; the sliders below fine-tune it. **Make-Up** has 11 looks, plus lipstick, eye shadow, blush, eyeliner, freckles and a beauty spot with your own colours. The magnifying glass moves the view to the face and turns on Material Preview, which is needed to see skin and make-up.
+- **Limbs** changes hands, fingers, thumbs, feet, toes, arms, legs, neck and head size, and grows claws, with 16 sliders and 15 ready-made shapes such as Long Fingers, Cartoon or Giant. The skeleton changes too, so all motions keep working. After moving a slider, click **Fit Clothes and Motion**.
+- By hand there are 61 face sliders, 4 for the body plus height, a mix of African, Asian and European features, masculine and feminine, 25 skins with a skin tone slider, 21 hairstyles, 4 beards, 5 pairs of glasses, and hair and eye colours. After changing the body by hand, click **Fit Clothes and Motion**. **Save** keeps a person, with clothes, for all your projects.
 - **Keep Hands Out of Body** (Motion Settings) lets hands and arms rest on the body and clothes instead of sinking in. The body is measured when you click a motion, so click it again after changing clothes. Cloth that swings, imported motion and hand-made poses are not corrected.
 - **Motion Speed** sets how quickly the character moves. Click the motion again after changing it. Leave it at 1 when a dance has to match the BPM of your track.
 
