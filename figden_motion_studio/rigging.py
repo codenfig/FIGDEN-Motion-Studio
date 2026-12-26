@@ -37,11 +37,11 @@ def child_meshes(rig):
 def detect_character(context, selected=None):
     """(mesh, rig) for the active or given object; either can be None."""
     obj = selected or context.active_object
-    if obj is None:
+    if obj is None or obj.get('figden_prop'):      # a house or a tree is nobody
         return None, None
     if obj.type == 'ARMATURE':
         meshes = [m for m in child_meshes(obj) if not m.get('figden_garment')
-                  and not m.get('figden_proxy') and not m.get('figden_part')]
+                  and not m.get('figden_prop') and not m.get('figden_proxy') and not m.get('figden_part')]
         # The body is normally the heaviest mesh; clothes and hair are lighter.
         return max(meshes, key=lambda m: len(m.data.vertices), default=None), obj
     if obj.type == 'MESH':

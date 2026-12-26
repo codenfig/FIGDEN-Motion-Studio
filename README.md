@@ -4,7 +4,7 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio-1.4.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio-1.5.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio**.
 3. In the 3D Viewport press **N** and open the **FIGDEN** tab.
 
@@ -52,6 +52,12 @@ To use your own character instead, select it and click the eyedropper in **Chara
 
 Processed characters are kept in Blender's data folder on your computer, so the original ZIP is only needed once. The add-on contains no characters from other people's packs. Check the licence of a pack before you publish work made with it.
 
+Houses, trees and vehicles become props instead of people. RAR files open with the archive tool that macOS and Windows 10 or newer already have. Use **Licence not noted yet** to record who made a pack and what its licence allows.
+
+## Scenery
+
+**Scenery** adds a coconut palm, cabin, thatched hut, tree, bush, rocks, show stage and lawn. They are modelled by `scenery.py`, from no outside asset.
+
 ## Your own clothing
 
 **Wardrobe → My Own Clothing** fits clothing you own. Import an FBX, OBJ, GLB or BLEND file, or select meshes in the scene. Tops go to the upper body and trousers and skirts to the lower body, judged by name and shape. If it guesses wrong, choose the type yourself.
@@ -95,6 +101,7 @@ def nod_slowly(u, A):           # u = time in cycles, A = intensity
 | `motions.py`, `moves.py`, `solver.py` | Motions and how they reach any skeleton |
 | `quick.py`, `sequence.py` | Scenes from words, sequencing |
 | `rigmap.py`, `rigging.py`, `controls.py` | Bone recognition, auto-rig, IK |
+| `scenery.py` | The built-in scenery |
 | `library.py` | My Characters: reading, repairing and storing character packs |
 | `retarget.py` | BVH/FBX import and retargeting |
 

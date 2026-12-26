@@ -692,6 +692,51 @@ def test_motions_are_smooth_and_playback_is_light():
     S().playback = 'LIVE'; assert not sc.render.use_simplify
 
 
+def test_scenery_and_prop_packs():
+    import shutil, stat, tarfile, zipfile
+    f = fresh(); L = f.library; ops().add_character(person='ZURI'); r = S().character
+    for key in f.scenery.ITEMS: assert ops().add_scenery(item=key) == {'FINISHED'}
+    ops().add_scenery(item='PALM'); bpy.context.view_layer.update()
+    back = [o for o in bpy.data.objects if o.get('figden_backdrop')]; assert len(back) == 7
+    spans = sorted(f.scenery.width_of([o]) for o in back)
+    assert all(a[1] <= b[0] + 1e-4 for a, b in zip(spans, spans[1:])), spans
+    for o in back:
+        low = min((o.matrix_world @ v.co).z for v in o.data.vertices); assert -.25 < low < .06, (o.name, low)
+        assert min((o.matrix_world @ v.co).y for v in o.data.vertices) > -.2, o.name     # clear of the cast
+    assert f.rigging.detect_character(bpy.context, back[0])[0] is None or not f.rigging.detect_character(bpy.context, back[0])[0].get('figden_prop')
+    d = tempfile.mkdtemp(); f = fresh(); L = f.library
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.ops.mesh.primitive_cube_add(size=90); bpy.ops.mesh.primitive_cone_add(radius1=80, depth=60, location=(0, 0, 75))
+    bpy.ops.object.select_all(action='SELECT'); bpy.ops.wm.obj_export(filepath=d + '/model.obj', export_selected_objects=True)
+    with zipfile.ZipFile(d + '/Little House.zip', 'w') as z: z.write(d + '/model.obj', 'source/model.obj')
+    shutil.copy(d + '/Little House.zip', d + '/Copy.zip')
+    fresh(); human(True); bpy.ops.wm.obj_export(filepath=d + '/person.obj', export_selected_objects=True, apply_modifiers=True)
+    f = fresh(); L = f.library
+    names = ('Little House.zip', 'Copy.zip', 'person.obj')
+    assert ops().add_pack(directory=d, files=[{'name': n} for n in names]) == {'FINISHED'}
+    assert L.packs() == {'Little House': ['Little House'], 'person': ['person']}, L.packs()     # the copy is skipped
+    assert (L.details('Little House')['props'], L.details('person')['props']) == (['Little House'], []), [L.details(k) for k in L.packs()]
+    ops().add_my_character(pack='Little House', person='Little House')
+    o = bpy.context.object; assert o.type == "MESH" and o.get("figden_prop") and abs(o.dimensions.z - 4.5) < .01, (o.name, o.dimensions[:])
+    S().pack = 'person'; assert ops().pack_credit(author='Me', link='', licence='CC0') == {'FINISHED'}
+    assert f.DETAILS['person']['credit']['licence'] == 'CC0'
+    ops().add_pack(filepath=d + '/person.obj'); assert L.details('person')['credit']['author'] == 'Me'
+    # RAR goes through the system tool; a stand-in reads a tar here
+    tools = os.path.join(d, 'bin'); os.makedirs(tools); real = shutil.which('tar')
+    with open(tools + '/bsdtar', 'w') as x:
+        x.write(f'#!/bin/sh\n[ "$1" = --version ] && echo bsdtar 3.5 && exit 0\nexec {real} "$@"\n')
+    os.chmod(tools + '/bsdtar', 0o755); path = os.environ['PATH']
+    try:
+        os.environ['PATH'] = tools + os.pathsep + path
+        with tarfile.open(d + '/Barn building.rar', 'w') as x: x.add(d + '/model.obj', 'a/model.obj')
+        assert ops().add_pack(filepath=d + '/Barn building.rar') == {'FINISHED'}
+        with tarfile.open(d + '/evil.rar', 'w') as x: x.add(d + '/model.obj', '../evil.obj')
+        try: ops().add_pack(filepath=d + '/evil.rar'); assert False
+        except RuntimeError as e: assert 'outside' in str(e) or 'RAR' in str(e), e
+    finally: os.environ['PATH'] = path
+    for p in list(L.packs()): S().pack = p; ops().remove_pack()
+
+
 def test_update_over_a_running_version():
     """Installing over an older version in the same session must not mix old and new parts."""
     import importlib, types

@@ -2,7 +2,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio',
     'author': 'FIGDEN',
-    'version': (1, 4, 0),
+    'version': (1, 5, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
@@ -25,7 +25,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
 from bpy.types import Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ImportHelper
 from . import (rigmap, solver, motions, moves, rigging, controls, retarget, sequence, quick,
-               styles, wardrobe, cast, library)
+               styles, wardrobe, cast, scenery, library)
 
 
 # -- Settings ------------------------------------------------------------------
@@ -65,6 +65,8 @@ def refresh_library():
         LIBRARY = library.packs()
     except OSError:
         LIBRARY = {}
+    DETAILS.clear()
+    DETAILS.update({pack: library.details(pack) for pack in LIBRARY})
     if 'mine' in PICTURES:
         bpy.utils.previews.remove(PICTURES.pop('mine'))
     PICTURES['mine'] = found = bpy.utils.previews.new()
@@ -76,6 +78,7 @@ def refresh_library():
 
 
 LIBRARY = {}        # {pack: [character names]}, kept so that drawing never reads the disk
+DETAILS = {}        # {pack: its props, source and licence}
 _PACKS = []
 
 
@@ -551,33 +554,89 @@ class FIGDEN_OT_character(Base, Operator):
 
 
 class FIGDEN_OT_add_pack(Base, Operator, ImportHelper):
-    """Choose a character pack you own (the downloaded ZIP works as it is) or one FBX, GLB, OBJ or BLEND file. Characters without a skeleton are rigged automatically"""
+    """Choose character or prop packs that you may use: downloaded ZIPs work as they are, and you can select several. Characters without a skeleton are rigged automatically; houses and trees become props"""
     bl_idname = 'figden.add_pack'
-    bl_label = 'Add Character Pack'
+    bl_label = 'Add Character or Prop Packs'
     bl_options = {'UNDO'}
 
-    filter_glob: StringProperty(default='*.zip;*.fbx;*.glb;*.gltf;*.obj;*.blend', options={'HIDDEN'})
+    filter_glob: StringProperty(default='*.zip;*.rar;*.fbx;*.glb;*.gltf;*.obj;*.blend', options={'HIDDEN'})
+
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
+    directory: StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
 
     def run(self, context, s):
-        path = bpy.path.abspath(self.filepath)
-        if not os.path.isfile(path):
+        paths = [os.path.join(self.directory, f.name) for f in self.files if f.name] \
+            or [bpy.path.abspath(self.filepath)]
+        if not all(os.path.isfile(p) for p in paths):
             raise ValueError('Choose a file')
         wm = context.window_manager
         wm.progress_begin(0, 1000)
+        added, failed, trouble, pack = 0, [], [], None
         try:
-            pack, names, failed = library.add_pack(
-                context, path, lambda done, total: wm.progress_update(int(1000 * done / total)))
-        except OSError as exc:
-            raise ValueError(f'The pack could not be stored: {exc}') from exc
+            for k, path in enumerate(paths):
+                try:
+                    pack, names, bad = library.add_pack(context, path, lambda done, total: wm.progress_update(
+                        int(1000 * (k + done / total) / len(paths))))
+                    added += len(names)
+                    failed += bad
+                except (ValueError, OSError) as exc:
+                    if len(paths) == 1:
+                        raise ValueError(str(exc)) from exc
+                    trouble.append(str(exc))        # one bad pack must not stop the others
         finally:
             wm.progress_end()
-        refresh_library()
+            refresh_library()
+        for text in trouble:
+            self.report({'WARNING'}, text)
+        if pack is None:
+            raise ValueError('None of those packs could be added')
         s.pack = pack
-        note = f'{len(names)} characters ready' if len(names) > 1 else f'{names[0]} is ready'
         if failed:
-            self.report({'WARNING'}, 'Not recognised as people: ' + ', '.join(failed[:6])
+            self.report({'WARNING'}, 'Could not be used: ' + ', '.join(failed[:6])
                         + (' ...' if len(failed) > 6 else ''))
-        return note + '. Click one to add it'
+        return f'{added} ready. Click one to add it, and note where each pack came from'
+
+
+class FIGDEN_OT_credit(Base, Operator):
+    """Note who made this pack and what its licence allows. You need this before you publish or sell"""
+    bl_idname = 'figden.pack_credit'
+    bl_label = 'Source and Licence'
+    bl_options = {'REGISTER'}
+
+    author: StringProperty(name='Made by')
+    link: StringProperty(name='Web page')
+    licence: StringProperty(name='Licence', description='As written on the page you downloaded it from')
+
+    def invoke(self, context, event):
+        known = DETAILS.get(context.scene.figden_settings.pack, {}).get('credit') or {}
+        self.author, self.link, self.licence = (known.get(k, '') for k in ('author', 'link', 'licence'))
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def run(self, context, s):
+        library.set_credit(s.pack, self.author, self.link, self.licence)
+        refresh_library()
+        return f'Noted for {s.pack}'
+
+
+class FIGDEN_OT_scenery(Base, Operator):
+    """Add this piece of scenery behind the cast"""
+    bl_idname = 'figden.add_scenery'
+    bl_label = 'Add Scenery'
+
+    item: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        found = scenery.ITEMS.get(properties.item)
+        return found[1] + '. Click to add' if found else cls.__doc__
+
+    def run(self, context, s):
+        if self.item not in scenery.ITEMS:
+            raise ValueError('Choose a piece of scenery')
+        rigging.object_mode(context)
+        obj = scenery.add(context, self.item)
+        rigging.select_only(context, [obj], obj)
+        return f'{obj.name} added. Press G to move it'
 
 
 class FIGDEN_OT_my_character(Base, Operator):
@@ -592,6 +651,9 @@ class FIGDEN_OT_my_character(Base, Operator):
         rigging.object_mode(context)
         rig = library.add_character(context, self.pack, self.person,
                                     lambda half: cast.free_spot(context, half))
+        if rig.type != 'ARMATURE':
+            rigging.select_only(context, [rig], rig)
+            return f'{self.person} added. Press G to move it'
         s.character = rig
         rigging.select_only(context, [rig], rig)
         return f'{self.person} added'
@@ -933,18 +995,21 @@ class FIGDEN_PT_cast(Tab, Panel):
 
 
 class FIGDEN_PT_mine(Tab, Panel):
-    bl_label = 'My Characters'
+    bl_label = 'My Characters and Props'
 
     def draw(self, context):
         s = context.scene.figden_settings
         col = self.layout.column()
         col.operator('figden.add_pack', icon='IMPORT')
         if not LIBRARY:
-            col.label(text='ZIP, FBX, GLB, OBJ or BLEND')
+            col.label(text='ZIP, RAR, FBX, GLB, OBJ or BLEND')
             return
         row = col.row(align=True)
         row.prop(s, 'pack', text='')
         row.operator('figden.remove_pack', text='', icon='X')
+        licence = ((DETAILS.get(s.pack) or {}).get('credit') or {}).get('licence')
+        col.operator('figden.pack_credit', text=f'Licence: {licence}' if licence else 'Licence not noted yet',
+                     icon='CHECKMARK' if licence else 'ERROR')
         pictures = PICTURES.get('mine')
         grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True, align=True)
         for name in LIBRARY.get(s.pack, ()):
@@ -955,6 +1020,20 @@ class FIGDEN_PT_mine(Tab, Panel):
                 cell.template_icon(icon_value=icon, scale=4.5)
             op = cell.operator('figden.add_my_character', text=name)
             op.pack, op.person = s.pack, name
+
+
+class FIGDEN_PT_scenery(Tab, Panel):
+    bl_label = 'Scenery'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        grid = self.layout.grid_flow(row_major=True, columns=4, even_columns=True, even_rows=True, align=True)
+        for key, (label, _, _) in scenery.ITEMS.items():
+            cell = grid.column(align=True)
+            icon = picture('SCENE_' + key)
+            if icon:
+                cell.template_icon(icon_value=icon, scale=4)
+            cell.operator('figden.add_scenery', text=label).item = key
 
 
 class FIGDEN_PT_animate(Tab, Panel):
@@ -1180,14 +1259,14 @@ class FIGDEN_PT_pose(Tab, Panel):
 CLASSES = (FIGDEN_BoneSlot, FIGDEN_Settings, FIGDEN_OT_detect, FIGDEN_OT_rig, FIGDEN_OT_bind,
            FIGDEN_OT_quick, FIGDEN_OT_do_motion, FIGDEN_OT_outfit, FIGDEN_OT_wear,
            FIGDEN_OT_refit, FIGDEN_OT_fit_own, FIGDEN_OT_import_clothes,
-           FIGDEN_OT_take_off, FIGDEN_OT_bake, FIGDEN_OT_character, FIGDEN_OT_add_pack, FIGDEN_OT_my_character,
+           FIGDEN_OT_take_off, FIGDEN_OT_bake, FIGDEN_OT_character, FIGDEN_OT_add_pack, FIGDEN_OT_credit, FIGDEN_OT_scenery, FIGDEN_OT_my_character,
            FIGDEN_OT_remove_pack, FIGDEN_OT_face,
            FIGDEN_OT_blink,
            FIGDEN_OT_edit_map, FIGDEN_OT_reset_map, FIGDEN_OT_motion, FIGDEN_OT_seq_add,
            FIGDEN_OT_seq_undo, FIGDEN_OT_seq_clear, FIGDEN_OT_retarget, FIGDEN_OT_import,
            FIGDEN_OT_action, FIGDEN_OT_pose_mode, FIGDEN_OT_key_pose, FIGDEN_OT_reset_pose,
            FIGDEN_OT_add_ik, FIGDEN_OT_switch, FIGDEN_OT_remove_ik, FIGDEN_PT_main,
-           FIGDEN_PT_mapping, FIGDEN_PT_cast, FIGDEN_PT_mine, FIGDEN_PT_animate, FIGDEN_PT_motion, FIGDEN_PT_quick,
+           FIGDEN_PT_mapping, FIGDEN_PT_cast, FIGDEN_PT_mine, FIGDEN_PT_scenery, FIGDEN_PT_animate, FIGDEN_PT_motion, FIGDEN_PT_quick,
            FIGDEN_PT_wardrobe, FIGDEN_PT_tailor, FIGDEN_PT_own, FIGDEN_PT_sequence, FIGDEN_PT_capture,
            FIGDEN_PT_pose)
 
@@ -1199,7 +1278,8 @@ def register():
     bpy.types.Object.figden_bones = CollectionProperty(type=FIGDEN_BoneSlot)
     PICTURES['all'] = found = bpy.utils.previews.new()
     folder = os.path.join(os.path.dirname(__file__), 'thumbnails')
-    for key in [*styles.STYLES, *('CAST_' + k for k in cast.meta().get('cast', {}))]:
+    for key in [*styles.STYLES, *('CAST_' + k for k in cast.meta().get('cast', {})),
+                *('SCENE_' + k for k in scenery.ITEMS)]:
         path = os.path.join(folder, key + '.png')
         if os.path.isfile(path):
             found.load(key, path, 'IMAGE')

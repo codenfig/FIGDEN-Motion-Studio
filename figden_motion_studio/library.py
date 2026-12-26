@@ -3,17 +3,20 @@
 A pack (ZIP, FBX, GLB, OBJ or BLEND) is unpacked, repaired and stored on the user's own
 computer, in Blender's data folder. Nothing from it is ever part of this add-on.
 """
+import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import zipfile
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-from . import rigging, rigmap
+from . import rigging, rigmap, scenery
 
-MODELS = ('.fbx', '.glb', '.gltf', '.obj', '.blend')
+MODELS = ('.fbx', '.glb', '.gltf', '.obj', '.blend', '.dae')
+VAGUE = {'model', 'scene', 'source', 'untitled', 'export', 'mesh', 'object', 'final'}
 IMAGES = ('.png', '.jpg', '.jpeg', '.tga', '.tif', '.tiff', '.bmp', '.webp')
 KINDS = ('meshes', 'armatures', 'materials', 'images', 'actions', 'cameras', 'lights',
          'curves', 'node_groups', 'collections')
@@ -47,6 +50,33 @@ def packs():
     return out
 
 
+def details(pack):
+    """What is known about a pack: its props, where it came from and its licence."""
+    try:
+        with open(os.path.join(folder(), pack, 'index.json'), encoding='utf-8') as f:
+            info = json.load(f)
+        return info if isinstance(info, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_credit(pack, author, link, licence):
+    if pack not in packs():
+        raise ValueError('That pack is not in the library')
+    info = details(pack)
+    info['credit'] = {'author': author.strip(), 'link': link.strip(), 'licence': licence.strip()}
+    with open(os.path.join(folder(), pack, 'index.json'), 'w', encoding='utf-8') as f:
+        json.dump(info, f)
+
+
+def fingerprint(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
 def picture_path(pack, name):
     return os.path.join(folder(), pack, name + '.png')
 
@@ -59,7 +89,8 @@ def unpack(path, target, depth=0, budget=None):
     os.makedirs(root, exist_ok=True)
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
-            if info.is_dir() or not info.filename.lower().endswith(MODELS + IMAGES + ('.zip', '.bin', '.mtl')):
+            if info.is_dir() or not info.filename.lower().endswith(
+                    MODELS + IMAGES + ('.zip', '.rar', '.bin', '.mtl')):
                 continue
             budget[0] -= info.file_size
             budget[1] -= 1
@@ -74,6 +105,35 @@ def unpack(path, target, depth=0, budget=None):
             if place.lower().endswith('.zip') and depth < 3:
                 unpack(place, place[:-4] + '_files', depth + 1, budget)
                 os.remove(place)
+            elif place.lower().endswith('.rar'):
+                unrar(place, place[:-4] + '_files')
+                os.remove(place)
+
+
+def unrar(path, target):
+    """Open a RAR with the system's own archive tool (macOS and Windows 10 or newer have one)."""
+    help_text = 'This pack holds a RAR file. Open it yourself first, then choose the model inside'
+    tool = shutil.which('bsdtar') or shutil.which('tar')
+    try:
+        kind = subprocess.run([tool or 'tar', '--version'], capture_output=True, text=True, timeout=20).stdout
+        if 'bsdtar' not in kind:
+            raise ValueError(help_text)
+        listing = subprocess.run([tool, '-tf', path], capture_output=True, text=True, timeout=120)
+        names = listing.stdout.splitlines()
+        if listing.returncode or not names or len(names) > MAX_FILES:
+            raise ValueError(help_text)
+        if any(re.match(r'([/\\\\]|[A-Za-z]:)', n) or '..' in re.split(r'[/\\\\]', n) for n in names):
+            raise ValueError('That RAR tries to write outside its own folder, so it was not opened')
+        os.makedirs(target, exist_ok=True)
+        done = subprocess.run([tool, '-xf', path, '-C', target], capture_output=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(help_text) from exc
+    if done.returncode:
+        raise ValueError(help_text)
+    for d, folders, files in os.walk(target):
+        for n in folders + files:
+            if os.path.islink(os.path.join(d, n)):
+                os.remove(os.path.join(d, n))
 
 
 def find_files(root, endings):
@@ -131,6 +191,10 @@ def load(path):
         bpy.ops.import_scene.gltf(filepath=path)
     elif ext == '.obj':
         bpy.ops.wm.obj_import(filepath=path)
+    elif ext == '.dae':
+        if 'collada_import' not in dir(bpy.ops.wm):
+            raise ValueError('Blender 5 no longer opens DAE files. Convert it in Blender 4.5 first')
+        bpy.ops.wm.collada_import(filepath=path)
     else:
         with bpy.data.libraries.load(path) as (source, target):
             target.objects = list(source.objects)
@@ -214,6 +278,11 @@ def repair_textures(meshes, images):
                 group = [f for f in usable if any(e in os.path.basename(f).lower() for e in EYE) == eye]
                 # Only guess when the choice is obvious.
                 found = group[0] if len(group) == 1 else None
+                # One set of maps for the whole model: its colour map says so in its name.
+                color = [f for f in usable if re.search(r'(albedo|base_?colou?r|diffuse)', os.path.basename(f).lower())]
+                if not found and len({os.path.splitext(os.path.basename(f).lower())[0].split('.')[0]
+                                      for f in color}) == 1:
+                    found = color[0]
             if not found:
                 if node:            # a missing picture shows up bright pink: plain grey is better
                     tree.nodes.remove(node)
@@ -279,6 +348,74 @@ def bounds(objects):
             Vector([max(p[i] for p in pts) for i in range(3)]))
 
 
+THINGS = re.compile(
+    r'(?<![a-z])(trees?|palms?|houses?|cabins?|huts?|buildings?|cars?|trucks?|chairs?|tables?|sofas?|rocks?|'
+    r'plants?|bush(es)?|flowers?|grass|fences?|lamps?|street|road|rooms?|props?|bridges?|boats?|castles?|'
+    r'towers?|stages?|furniture|terrain|environment|city|town|village|log|shop|school|bed|couch)(?![a-z])')
+
+
+def like_a_person(size):
+    """Upright, no wider than outstretched arms, and not deep."""
+    return size.z > 0 and max(size.x, size.y) < size.z * 1.25 and min(size.x, size.y) < size.z * .55
+
+
+def is_prop(names, objects):
+    """Houses, trees and other things that must not get a human skeleton."""
+    rigs = [o for o in objects if o.type == 'ARMATURE']
+    if any(not rigmap.missing_slots(rigmap.auto_map(r)) for r in rigs):
+        return False        # a human skeleton settles it
+    if any(THINGS.search(re.sub(r'[_\W\d]+', ' ', n).lower()) for n in names):
+        return True
+    if rigs:
+        return False
+    meshes = [o for o in objects if o.type == 'MESH' and len(o.data.vertices) > 3]
+    if not meshes or like_a_person(Vector(b - a for a, b in zip(*bounds(meshes)))):
+        return False
+    return sum(like_a_person(m.dimensions) for m in meshes) < 2
+
+
+def prepare_prop(context, label, meshes):
+    """One object that stands on the ground, in a believable size."""
+    context.view_layer.update()
+    for m in meshes:
+        world = m.matrix_world.copy()
+        if m.data.users > 1:
+            m.data = m.data.copy()
+        for x in [x for x in m.modifiers if x.type == 'ARMATURE']:
+            m.modifiers.remove(x)
+        m.parent = None
+        m.data.transform(world)
+        if world.determinant() < 0:
+            m.data.flip_normals()
+        m.matrix_world = Matrix.Identity(4)
+    main = max(meshes, key=lambda m: len(m.data.vertices))
+    if len(meshes) > 1:
+        rigging.select_only(context, meshes, main)
+        bpy.ops.object.join()
+    context.view_layer.update()
+    lo, hi = bounds([main])
+    height = hi.z - lo.z
+    if max(hi - lo) < 1e-9:
+        return None
+    name = label.lower()
+    scale = 1 if .05 < max(hi - lo) < 80 else 1.5 / max(hi - lo)
+    for what, tall, least, most, usual in (     # things whose size everybody knows, in metres
+            ('fallen|log', False, 1, 8, 3), ('tree|palm', True, 2, 40, 6),
+            ('house|cabin|hut|building', True, 2, 40, 4.5), ('city|town|village', False, 20, 2000, 60),
+            ('cars?(?![a-z])|truck', False, 2, 9, 4.2)):
+        if re.search(what, name):
+            now = height if tall else max(hi - lo)
+            scale = 1 if least < now < most else usual / max(now, 1e-9)
+            break
+    middle = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
+    main.data.transform(Matrix.Scale(scale, 4) @ Matrix.Translation(-middle))
+    main.data.update()
+    main.name = label
+    main[scenery.TAG] = 'MINE'
+    context.view_layer.update()
+    return [main]
+
+
 def split_people(objects):
     """[(name, rig or None, [meshes])]: one entry per character in an imported file."""
     rigs = [o for o in objects if o.type == 'ARMATURE']
@@ -292,9 +429,10 @@ def split_people(objects):
     loose = [m for m in meshes if m not in used and m.dimensions.length > 1e-6]
     if not loose:
         return out
-    tall = max(m.dimensions.z for m in loose)
+    lo, hi = bounds(loose)
+    tall = hi.z - lo.z
     # A person is tall, and not much deeper than wide; anything else is a hat, eyes, a sword...
-    people = [m for m in loose if m.dimensions.z > tall * .6 and max(m.dimensions.x, m.dimensions.y)
+    people = [m for m in loose if m.dimensions.z > tall * .6 and bounds([m])[0].z < lo.z + tall * .12 and max(m.dimensions.x, m.dimensions.y)
               < m.dimensions.z * 1.6 and min(m.dimensions.x, m.dimensions.y) > m.dimensions.z * .06]
     if len(people) < 2:
         if not out:
@@ -330,8 +468,19 @@ def prepare(context, name, rig, meshes):
             if b - a <= 3:      # a stored pose, not an animation
                 pose_to_rest(context, rig)
         if rigmap.missing_slots(rigmap.auto_map(rig)):
-            return None
-    else:
+            # Its own skeleton lacks something, such as feet: keep the shape, make a new one.
+            if any(m.data.shape_keys for m in meshes):
+                return None
+            for m in meshes:
+                world = m.matrix_world.copy()
+                for x in [x for x in m.modifiers if x.type == 'ARMATURE']:
+                    m.modifiers.remove(x)
+                m.vertex_groups.clear()
+                m.parent = None
+                m.matrix_world = world
+            bpy.data.objects.remove(rig)
+            rig = None
+    if not rig:
         for m in meshes:
             world = m.matrix_world.copy()
             m.parent = None
@@ -378,7 +527,7 @@ def prepare(context, name, rig, meshes):
     return [rig] + meshes
 
 
-def portrait(objects, path):
+def portrait(objects, path, whole=False):
     """Small picture for the panel, made in a scene of its own."""
     scene = bpy.data.scenes.new('FIGDEN portrait')
     made = []
@@ -396,6 +545,9 @@ def portrait(objects, path):
             scene.collection.objects.link(o)
         aim = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + size.z * .72))
         cam_data.type, cam_data.ortho_scale = 'ORTHO', size.z * .66
+        if whole:
+            aim.z, cam_data.ortho_scale = (lo.z + hi.z) / 2, max(size) * 1.2
+            size.z = max(size)
         cam.location = aim + Vector((1.0, -5, .5)) * size.z
         cam.rotation_euler = (aim - cam.location).to_track_quat('-Z', 'Y').to_euler()
         cam_data.clip_end = size.z * 20
@@ -429,17 +581,21 @@ def portrait(objects, path):
 
 # -- Building the library ---------------------------------------------------------------------------
 def add_pack(context, path, progress=lambda done, total: None):
-    """Process a pack. Returns (pack name, characters added, [files that did not work])."""
+    """Process a pack. Returns (pack name, what was added, [files that did not work])."""
     title = clean(re.sub(r'^[0-9a-f]{8}-', '', os.path.splitext(os.path.basename(path))[0]))
     home = os.path.join(folder(), title)
     work = home + '_unpacking'
     shutil.rmtree(work, ignore_errors=True)
-    names, failed = [], []
+    names, failed, props = [], [], []
+    mark = fingerprint(path)
+    for other in packs():
+        if other != title and details(other).get('mark') == mark:
+            raise ValueError(f'"{title}" is the same file as "{other}", which is already here')
     frame = context.scene.frame_current
     try:
-        if path.lower().endswith('.zip'):
+        if path.lower().endswith(('.zip', '.rar')):
             try:
-                unpack(path, work)
+                (unpack if path.lower().endswith('.zip') else unrar)(path, work)
             except (zipfile.BadZipFile, NotImplementedError, EOFError) as exc:
                 raise ValueError('That ZIP file is damaged or uses an unusual format') from exc
             files, images = best_files(find_files(work, MODELS)), find_files(work, IMAGES)
@@ -452,9 +608,10 @@ def add_pack(context, path, progress=lambda done, total: None):
                       for f in (os.path.join(d, n) for n in sorted(os.listdir(d)))
                       if f.lower().endswith(IMAGES)]
         else:
-            raise ValueError('Choose a ZIP, FBX, GLB, OBJ or BLEND file')
+            raise ValueError('Choose a ZIP, RAR, FBX, GLB, OBJ or BLEND file')
         if not files:
             raise ValueError('There are no 3D models in that pack')
+        old = details(title).get('credit', {})      # adding it again keeps the notes
         os.makedirs(home, exist_ok=True)
         rigging.object_mode(context)
         for i, f in enumerate(files):
@@ -464,10 +621,13 @@ def add_pack(context, path, progress=lambda done, total: None):
                 try:
                     load(f)
                     context.view_layer.update()
-                    people = split_people(space.new_objects())
+                    fresh = space.new_objects()
+                    thing = is_prop((title, stem), fresh)
+                    people = [[stem, None, [o for o in fresh if o.type == 'MESH' and len(o.data.vertices)]]] \
+                        if thing else split_people(fresh)
                 except Exception as exc:        # one broken file must not stop the rest
                     print(f'FIGDEN: could not read {f}: {exc}')
-                    people = []
+                    people, thing = [], False
                 if len(files) > 1 and len(people) > 1 and all(
                         any(clean(p[0]).lower() == os.path.splitext(os.path.basename(g))[0].lower()
                             for g in files) for p in people):
@@ -477,32 +637,39 @@ def add_pack(context, path, progress=lambda done, total: None):
                 for j, (name, rig, meshes) in enumerate(people):
                     progress(i + j / len(people), len(files))
                     label = clean(name if len(people) > 1 else stem)
+                    if re.fullmatch(r'[0-9a-fA-F-]{20,}', label) or \
+                            len(files) == len(people) == 1 and label.lower() in VAGUE:
+                        label = clean(title)        # a serial number says nothing
                     while label in names:
                         label += ' B'
                     try:
                         repair_textures(meshes, images)
-                        ready = prepare(context, label, rig, meshes)
+                        ready = prepare_prop(context, label if THINGS.search(label.lower()) else title, meshes) \
+                            if thing else prepare(context, label, rig, meshes)
                     except Exception as exc:
                         print(f'FIGDEN: could not prepare {label}: {exc}')
                         ready = None
                     if not ready:
                         failed.append(label)
                         continue
-                    for image in {n.image for m in meshes for mat in m.data.materials if mat and mat.node_tree
+                    if thing:
+                        props.append(label)
+                    for image in {n.image for m in ready if m.type == 'MESH' for mat in m.data.materials if mat and mat.node_tree
                                   for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image}:
                         if not image.packed_file:
                             try:
                                 image.pack()        # the character file carries its own textures
                             except RuntimeError:
                                 pass
-                    portrait(ready, os.path.join(home, label + '.png'))
+                    portrait(ready, os.path.join(home, label + '.png'), whole=thing)
                     bpy.data.libraries.write(os.path.join(home, label + '.blend'), set(ready),
                                              fake_user=False, compress=True)
                     names.append(label)
         if not names:
-            raise ValueError('No human characters were found in that pack')
+            raise ValueError('No characters or props that can be used were found in that pack')
         with open(os.path.join(home, 'index.json'), 'w', encoding='utf-8') as out:
-            json.dump({'characters': names, 'source': os.path.basename(path)}, out)
+            json.dump({'characters': names, 'props': props, 'source': os.path.basename(path),
+                       'mark': mark, 'credit': old}, out)
     except Exception:
         if not os.path.isfile(os.path.join(home, 'index.json')):
             shutil.rmtree(home, ignore_errors=True)
@@ -534,6 +701,8 @@ def add_character(context, pack, name, place=None):
     with bpy.data.libraries.load(path) as (source, target):
         target.objects = list(source.objects)
     objects = [o for o in target.objects if o is not None]
+    if not any(o.type == 'ARMATURE' for o in objects):
+        return add_prop(context, objects[0])
     rig = next(o for o in objects if o.type == 'ARMATURE')
     x = place(rig.get('figden_half', .55)) if place else 0
     collection = bpy.data.collections.new(name)
@@ -546,3 +715,14 @@ def add_character(context, pack, name, place=None):
     root.location.x += x
     context.view_layer.update()
     return rig
+
+
+def add_prop(context, obj):
+    """Stand a house or a tree behind the cast, beside the scenery that is already there."""
+    context.scene.collection.objects.link(obj)
+    context.view_layer.update()
+    lo, hi = bounds([obj])
+    obj.location = scenery.free_x(context, hi.x - lo.x + .3) - (lo.x + hi.x) / 2, 1.5 + (hi.y - lo.y) / 2, 0
+    obj['figden_backdrop'] = True
+    context.view_layer.update()
+    return obj
