@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """One person at any age, from 2 to 95 years: body, skeleton, face, skin and hair colour.
 
 ages.npz holds every character as a toddler, a child, a young adult and an old person. The years between
@@ -13,7 +14,7 @@ YEARS = 'figden_years'          # on the rig: the chosen age. Missing or 0: as t
 SHAPED = 'figden_years_shaped'  # on the rig: the age its meshes and bones have now
 LOWEST, HIGHEST = 2, 95
 OWN = {'child': 8, 'young': 25, 'old': 74}
-PRESETS = (('Toddler', 3), ('Child', 8), ('Teenager', 15), ('Young', 24), ('Adult', 38), ('Middle-Aged', 52), ('Senior', 66), ('Old', 82))
+PRESETS = (('Toddler', 3), ('Child', 8), ('Teenager', 15), ('Young', 24), ('Adult', 38), ('Midlife', 52), ('Senior', 66), ('Old', 82))
 _FILE, _CACHE = {}, {}
 
 

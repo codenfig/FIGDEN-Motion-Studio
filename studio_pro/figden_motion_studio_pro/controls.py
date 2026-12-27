@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """IK controls for hands and feet, with pose-preserving IK/FK switching."""
 from math import pi
 import bpy

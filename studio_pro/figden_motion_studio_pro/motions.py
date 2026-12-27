@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """FIGDEN motion library: procedural motions that work on any recognised rig.
 
 Each motion is a function of u (time in cycles) and A (intensity, 1 = normal) that

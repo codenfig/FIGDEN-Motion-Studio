@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Recognise humanoid skeletons, whatever their bones are called.
 
 Works out which bone is the hips, chest, left forearm and so on, for FIGDEN,

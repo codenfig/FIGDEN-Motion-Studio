@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Auto-rigging: fits a skeleton to the mesh's own proportions and binds it."""
 import bpy
 import numpy as np

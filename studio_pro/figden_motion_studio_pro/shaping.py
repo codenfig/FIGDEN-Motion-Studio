@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Create a Person: sliders that reshape and recolour a FIGDEN character while you drag them.
 
 Shape changes are added to the resting mesh and to every facial expression, so nothing else has to
@@ -855,7 +856,7 @@ PARTS = {
               'Pouting': dict(lips=.7, mouth_out=.6, mouth_width=-.35), 'Full Lower': dict(lip_lower=.8, lip_upper=-.2), 'Full Upper': dict(lip_upper=.8, lip_lower=-.1),
               'Smiling': dict(mouth_corners=.6, mouth_width=.2), 'Serious': dict(mouth_corners=-.5, lips=-.2)},
     'MORE': {'Small Ears': dict(ears=-.8, ear_wing=-.5), 'Big Ears': dict(ears=.9), 'Ears Out': dict(ear_wing=1.0), 'Long Lobes': dict(ear_lobe=1.0),
-             'A Little Uneven': dict(asym_brow=.35, asym_eye=-.3, asym_cheek=.35, asym_nose=.3, asym_mouth=-.35, asym_jaw=.3), 'Even': {}}}
+             'Uneven': dict(asym_brow=.35, asym_eye=-.3, asym_cheek=.35, asym_nose=.3, asym_mouth=-.35, asym_jaw=.3), 'Even': {}}}
 
 
 def choose_part(rig, tab, name):

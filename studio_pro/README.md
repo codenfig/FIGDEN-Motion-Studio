@@ -4,19 +4,21 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio_pro-1.12.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio_pro-1.13.0.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
 3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.12.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.11, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.13.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.12, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 
 1. **Characters**: click a portrait. The character arrives rigged and dressed.
 2. **Animate**: click **Walk**, **Afro Dance** or any other motion. It plays straight away.
 3. **Wardrobe**: click clothes to put them on, click again to take them off.
+
+When the first character arrives, Blender's untouched starting cube is hidden, the view turns to the character and Solid view becomes Material Preview.
 
 To use your own character instead, select it and click the eyedropper in **Character**. If it has no skeleton, the first motion or garment you click rigs it for you. The mesh should stand upright and face the front view.
 
@@ -26,13 +28,16 @@ To use your own character instead, select it and click the eyedropper in **Chara
 | --- | --- |
 | Character | Choose any character, auto-rig a mesh, correct bone recognition |
 | Characters | 12 rigged people with realistic photographic faces, real hair, 6 expressions, automatic blinking and a talking mouth |
-| My Characters | Add a character pack you own: the ZIP as downloaded, or an FBX, GLB, OBJ or BLEND file |
+| Create a Person | New faces without end, any age from 2 to 95, face parts, make-up, body and limbs |
+| My Characters and Props | Add a character pack you own: the ZIP as downloaded, or an FBX, GLB, OBJ or BLEND file |
+| Scenery | Palm, cabin, hut, tree, bush, rocks, show stage and ground |
 | Animate | 291 one-click motions in 12 groups: walks, dance, African dance, hip-hop, gestures, emotions, rest, music, sport, fight, work, action. Type a word to find one |
 | Ready-Made Scenes | 11 complete scenes, or type your own: `walk 4, wave, dance 10 seconds, bow` |
 | Wardrobe | 141 complete outfits (109 for women, 90 for men, many for both) in 8 groups and 218 single garments, cut to fit whoever wears them, with cloth physics |
 | Sequence | Chain motions with crossfades |
 | Motion Capture | Import BVH or FBX, or copy animation from another rig |
 | Pose and IK | IK handles, IK/FK switching, pose keying |
+| Help | Opens the manual that is inside the add-on, and copies a support report (versions and the last error, no file or folder names) |
 
 **Tips**
 

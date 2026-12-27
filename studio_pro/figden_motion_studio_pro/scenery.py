@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Scenery made for FIGDEN: every piece is modelled by this file, from no outside asset."""
 from math import cos, pi, radians, sin
 import random

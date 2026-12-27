@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Chain motions one after another as NLA strips with crossfades."""
 from .motions import LIBRARY, generate
 

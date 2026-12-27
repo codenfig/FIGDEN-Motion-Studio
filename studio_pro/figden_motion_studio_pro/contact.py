@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Keeps hands and forearms out of the body, whatever its shape and clothes.
 
 The body is measured once per motion: skin, hair and clothes are sorted by the bone that moves

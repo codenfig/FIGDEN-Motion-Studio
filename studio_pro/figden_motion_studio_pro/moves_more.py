@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The big motion library. Every motion is a few lines of maths, not a recording, so hundreds of
 them take no room and none of them is calculated before it is clicked.
 

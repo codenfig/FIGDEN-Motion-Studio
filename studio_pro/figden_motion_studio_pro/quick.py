@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Plain-text animation: 'walk 3, turn around, wave' becomes a finished sequence."""
 import re
 import bpy

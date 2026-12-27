@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Copy motion capture (BVH, FBX, or any rig in the scene) onto the character."""
 import os
 import bpy

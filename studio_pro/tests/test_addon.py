@@ -970,6 +970,36 @@ def test_ages():
     ops().set_age(years=40); assert any(i['kind'] == 'beard' for _, i in f.shaping.members(r)[2])
 
 
+def test_first_minutes_of_a_buyer():
+    """A new scene has a cube: it steps aside for the first character, but a cube somebody worked on never does."""
+    f = fresh(); from types import SimpleNamespace as N
+    def cube(size=2):
+        bpy.ops.mesh.primitive_cube_add(size=size); o = bpy.context.object; o.name = 'Cube'; return o
+    o = cube(); ops().add_character(person='NIA'); assert o.hide_get() and o.hide_render
+    o.hide_set(False); ops().add_character(person='MARCO'); assert not o.hide_get()         # only for the first character
+    for change in (lambda o: setattr(o, 'location', (1, 0, 0)), lambda o: o.modifiers.new('B', 'BEVEL'), lambda o: setattr(o, 'scale', (2, 1, 1))):
+        f = fresh(); o = cube(); change(o); bpy.context.view_layer.update(); ops().add_character(person='NIA'); assert not o.hide_get()
+    f = fresh(); o = cube(3); ops().random_person(); assert not o.hide_get()
+
+
+def test_help_and_support():
+    """The manual and licence travel with the add-on, and a fault gives a report without private paths."""
+    import zipfile, glob
+    f = fresh(); here = os.path.dirname(f.__file__)
+    assert open(os.path.join(here, 'manual.pdf'), 'rb').read(5) == b'%PDF-'
+    assert 'GNU GENERAL PUBLIC LICENSE' in open(os.path.join(here, 'LICENSE.txt')).read(300)
+    assert 'doc_url' not in f.bl_info
+    ops().add_character(person='NIA')
+    old = f.motions.LIBRARY['WALK'].func
+    f.motions.LIBRARY['WALK'].func = lambda u, A: 1 / 0
+    try: ops().do_motion(motion='WALK'); raise AssertionError('error was swallowed')
+    except RuntimeError as e: assert 'Copy Support Report' in str(e) and 'Traceback' not in str(e).split('\n')[0], e
+    finally: f.motions.LIBRARY['WALK'].func = old
+    text = f.support.report(bpy.context)
+    assert 'ZeroDivisionError' in text and bpy.app.version_string in text and 'Character NIA' in text
+    assert here not in text and os.path.expanduser('~') + '/' not in text, text
+
+
 def test_faces_without_end():
     """Numbers are people: always the same one, never two alike; pieces fit whoever wears them."""
     import numpy as np

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """More motions for the library. Same rules as motions.py: one function per motion."""
 from math import cos, pi, sin
 from .motions import (bounce, ease, gait, hold, keyed, motion, pulse, standing, swing_arms,

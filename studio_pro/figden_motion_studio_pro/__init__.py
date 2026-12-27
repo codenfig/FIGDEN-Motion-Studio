@@ -1,12 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Michael Baltazar Chambi (FIGDEN)
+# SPDX-License-Identifier: GPL-3.0-or-later
 """FIGDEN Motion Studio Pro: rig, dress, animate, retarget and sequence characters."""
 bl_info = {
     'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 12, 0),
+    'version': (1, 13, 0),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',
-    'doc_url': 'https://github.com/codenfig/FIGDEN-Motion-Studio',
     'category': 'Animation',
 }
 
@@ -23,10 +24,10 @@ import bpy
 import bpy.utils.previews
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty,
                        FloatVectorProperty, IntProperty, PointerProperty, StringProperty)
-from bpy.types import Operator, Panel, PropertyGroup
+from bpy.types import AddonPreferences, Operator, Panel, PropertyGroup
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Euler, Vector
-from . import (rigmap, ages, limbs, shaping, solver, motions, moves, rigging, controls, retarget, sequence, quick,
+from . import (rigmap, ages, limbs, shaping, support, solver, motions, moves, rigging, controls, retarget, sequence, quick,
                styles, wardrobe, cast, scenery, library)
 
 
@@ -215,7 +216,14 @@ class Base:
         try:
             message = self.run(context, s)
         except (ValueError, RuntimeError) as exc:
+            if isinstance(exc, RuntimeError):
+                support.remember(self.bl_idname)
             self.report({'ERROR'}, str(exc).strip())
+            return {'CANCELLED'}
+        except Exception as exc:        # never show a buyer raw program code
+            support.remember(self.bl_idname)
+            self.report({'ERROR'}, f'{self.bl_label} did not work ({type(exc).__name__}). '
+                                   'Open Help in the FIGDEN Studio tab and click Copy Support Report')
             return {'CANCELLED'}
         if message:
             self.report({'INFO'}, message)
@@ -228,6 +236,50 @@ def chosen(context, s):
     if obj and obj.name not in context.scene.objects:
         obj = None
     return rigging.detect_character(context, obj)
+
+
+def view_of(context):
+    """The 3D view the user works in, or None."""
+    space = context.space_data
+    if getattr(space, 'type', '') == 'VIEW_3D':
+        return space
+    areas = getattr(context.screen, 'areas', ())
+    return next((a.spaces.active for a in areas if a.type == 'VIEW_3D'), None)
+
+
+def look_at(context, spot, rotation, distance):
+    space = view_of(context)
+    if space is None:
+        return False
+    view = space.region_3d
+    view.view_perspective = 'PERSP'
+    view.view_location, view.view_rotation, view.view_distance = spot, rotation, distance
+    if space.shading.type in ('SOLID', 'WIREFRAME'):
+        space.shading.type = 'MATERIAL'         # skin, hair and fabric only show here
+    return True
+
+
+def default_cube(scene):
+    """The cube of a new Blender scene, if nobody has touched it. Characters would arrive inside it."""
+    o = scene.objects.get('Cube')
+    if o and o.type == 'MESH' and len(o.data.vertices) == 8 and not (o.modifiers or o.children or o.parent or o.animation_data) \
+            and o.location.length < 1e-6 and all(abs(d - 2) < 1e-4 for d in o.dimensions) and not o.hide_get():
+        return o
+
+
+def arrive(context, rig):
+    """The first character of a scene: clear the stage and show the whole person from the front."""
+    others = [o for o in context.scene.objects if o != rig and (o.get('figden_character') or o.get('figden_library'))]
+    if others:
+        return ''
+    cube = default_cube(context.scene)
+    if cube:
+        cube.hide_set(True)
+        cube.hide_render = True
+    context.view_layer.update()
+    tall = max([(rig.matrix_world @ Vector(c)).z for o in rig.children if o.type == 'MESH' for c in o.bound_box] or [1.8])
+    look_at(context, rig.matrix_world.translation + Vector((0, 0, tall * .5)), Euler((1.45, 0, .35)).to_quaternion(), tall * 2.1)
+    return '. The default cube is hidden' if cube else ''
 
 
 def need_rig(context, s):
@@ -639,7 +691,7 @@ class FIGDENPRO_OT_character(Base, Operator):
             wardrobe.lighten(context.scene, rig)
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
-        return f"{people[self.person]['label']} added"
+        return f"{people[self.person]['label']} added" + arrive(context, rig)
 
 
 class FIGDENPRO_OT_surprise(Base, Operator):
@@ -704,18 +756,10 @@ class FIGDENPRO_OT_look_at_face(Base, Operator):
         body = shaping.members(rig)[1]
         size = rig['figden_head'] * max(v.co.z for v in body.data.vertices) * rig.matrix_world.to_scale().z
         head = rig.pose.bones['head']
-        view = getattr(context.space_data, 'region_3d', None)
-        if view is None:
-            view = next((a.spaces.active.region_3d for a in getattr(context.screen, 'areas', ()) if a.type == 'VIEW_3D'), None)
-        if view is None:
+        turn = rig.matrix_world.to_quaternion() @ Euler((1.5708, 0, .25)).to_quaternion()
+        if not look_at(context, rig.matrix_world @ head.head + Vector((0, 0, size * .42)), turn, size * 2.6):
             raise ValueError('Open a 3D view first')
-        view.view_perspective = 'PERSP'
-        view.view_location = rig.matrix_world @ head.head + Vector((0, 0, size * .42))
-        view.view_rotation = (rig.matrix_world.to_quaternion() @ Euler((1.5708, 0, .25)).to_quaternion())
-        view.view_distance = size * 2.6
-        shading = getattr(context.space_data, 'shading', None)
-        if shading and shading.type in ('SOLID', 'WIREFRAME'):
-            shading.type = 'MATERIAL'
+        rig.select_set(False)                   # otherwise the outline of the skeleton lies over the face
         return 'Looking at the face'
 
 
@@ -752,7 +796,7 @@ class FIGDENPRO_OT_random_person(Base, Operator):
                 map(styles.item, look), key=lambda i: styles.STYLES[i[0]].order)])
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
-        return f"New person added, number {number}, made from {people[key]['label']}"
+        return f"New person added, number {number}, made from {people[key]['label']}" + arrive(context, rig)
 
 
 class FIGDENPRO_OT_reset_person(Base, Operator):
@@ -818,7 +862,7 @@ class FIGDENPRO_OT_my_person(Base, Operator):
             put_on(context, rig, mesh, [c for c in entry.get('clothes', ()) if c[0] in styles.STYLES])
         rigging.select_only(context, [rig], rig)
         context.scene.frame_set(context.scene.frame_start)
-        return f'{self.person} added'
+        return f'{self.person} added' + arrive(context, rig)
 
 
 class FIGDENPRO_OT_forget_person(Base, Operator):
@@ -939,7 +983,7 @@ class FIGDENPRO_OT_my_character(Base, Operator):
             return f'{self.person} added. Press G to move it'
         s.character = rig
         rigging.select_only(context, [rig], rig)
-        return f'{self.person} added'
+        return f'{self.person} added' + arrive(context, rig)
 
 
 class FIGDENPRO_OT_remove_pack(Base, Operator):
@@ -1225,6 +1269,13 @@ class Tab:
     bl_category = 'FIGDEN Studio'
 
 
+def columns(context, size):
+    """How many pictures fit side by side. More when the sidebar is made wider."""
+    region = context.region
+    width = region.width / context.preferences.system.ui_scale if region else 260
+    return max(2, int((width - 30) // size))
+
+
 class FIGDENPRO_PT_main(Tab, Panel):
     bl_label = 'Character'
     bl_idname = 'FIGDENPRO_PT_main'
@@ -1236,6 +1287,8 @@ class FIGDENPRO_PT_main(Tab, Panel):
         row.prop(s, 'character', text='')
         row.operator('figden_pro.detect_character', text='', icon='EYEDROPPER')
         mesh, rig = chosen(context, s)
+        if mesh and not rig and mesh == default_cube(context.scene):
+            mesh = None
         if rig:
             missing = rigmap.missing_slots(rigmap.get_map(rig))
             if missing:
@@ -1249,7 +1302,8 @@ class FIGDENPRO_PT_main(Tab, Panel):
             big.scale_y = 1.4
             big.operator('figden_pro.create_rig', icon='ARMATURE_DATA')
         else:
-            col.label(text='Select a character', icon='INFO')
+            col.label(text='Start here: click a portrait below', icon='INFO')
+            col.label(text='or select your own character')
 
 
 class FIGDENPRO_PT_cast(Tab, Panel):
@@ -1394,7 +1448,7 @@ class FIGDENPRO_PT_scenery(Tab, Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
-        grid = self.layout.grid_flow(row_major=True, columns=4, even_columns=True, even_rows=True, align=True)
+        grid = self.layout.grid_flow(row_major=True, columns=columns(context, 110), even_columns=True, even_rows=True)
         for key, (label, _, _) in scenery.ITEMS.items():
             cell = grid.column(align=True)
             icon = picture('SCENE_' + key)
@@ -1413,16 +1467,23 @@ class FIGDENPRO_PT_animate(Tab, Panel):
         col.row().prop(s, 'click', expand=True)
         col.row().prop(s, 'playback', expand=True)
         col.prop(s, 'speed', text='Motion Speed')
+        big = col.column()
+        big.scale_y = 1.4
+        playing = getattr(context.screen, 'is_animation_playing', False)
+        big.operator('screen.animation_play', text='Stop' if playing else 'Play', icon='PAUSE' if playing else 'PLAY')
         col.prop(s, 'find', text='', icon='VIEWZOOM')
         word = s.find.strip().lower()
         if not word:
-            col.grid_flow(columns=4, align=True).prop(s, 'category', expand=True)
+            col.grid_flow(row_major=True, columns=3, even_columns=True, align=True).prop(s, 'category', expand=True)
         grid = col.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
         grid.scale_y = 1.25
+        any_found = False
         for m in motions.LIBRARY.values():
-            if word in f'{m.label} {m.info} {m.category}'.lower() if word else m.category == s.category:
+            if f' {word}' in f' {m.label} {m.info} {m.category}'.lower() if word else m.category == s.category:
+                any_found = True
                 grid.operator('figden_pro.do_motion', text=m.label).motion = m.key
-        col.operator('screen.animation_play', text='Play / Stop', icon='PLAY')
+        if not any_found:
+            col.label(text='No motion with this word')
 
 
 class FIGDENPRO_PT_motion(Tab, Panel):
@@ -1476,28 +1537,6 @@ class FIGDENPRO_PT_wardrobe(Tab, Panel):
         row = col.row()
         row.scale_y = 1.2
         row.prop(s, 'who', expand=True)
-        col.row().prop(s, 'wear_what', expand=True)
-        if s.wear_what == 'OUTFITS':
-            col.grid_flow(columns=4, align=True).prop(s, 'outfit_group', expand=True)
-            col.operator('figden_pro.any_outfit', icon='FILE_REFRESH')
-            grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
-            for key, (label, who, _, group) in styles.OUTFITS.items():
-                if group == s.outfit_group and s.who in who:
-                    cell = grid.column(align=True)
-                    icon = picture(f'OUTFIT_{key}_{s.who}')
-                    if icon:
-                        cell.template_icon(icon_value=icon, scale=5.4)
-                    cell.operator('figden_pro.wear_outfit', text=label).outfit = key
-        else:
-            col.grid_flow(columns=3, align=True).prop(s, 'part', expand=True)
-            grid = col.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True)
-            for style in styles.listing(s.part, s.who):
-                cell = grid.column(align=True)
-                icon = picture(style.key)
-                if icon:
-                    cell.template_icon(icon_value=icon, scale=4.2)
-                cell.operator('figden_pro.wear', text=style.label,
-                              depress=style.key in on).style = style.key
         if worn:
             box = col.box().column(align=True)
             for o in worn:
@@ -1508,6 +1547,28 @@ class FIGDENPRO_PT_wardrobe(Tab, Panel):
             box.operator('figden_pro.take_off', text='Take Everything Off').garment = ''
         if any(wardrobe.cloth_modifier(o) for o in worn):
             col.operator('figden_pro.bake_cloth', icon='PHYSICS')
+        col.row().prop(s, 'wear_what', expand=True)
+        if s.wear_what == 'OUTFITS':
+            col.grid_flow(row_major=True, columns=4, even_columns=True, align=True).prop(s, 'outfit_group', expand=True)
+            col.operator('figden_pro.any_outfit', icon='FILE_REFRESH')
+            grid = col.grid_flow(row_major=True, columns=columns(context, 110), even_columns=True, even_rows=True)
+            for key, (label, who, _, group) in styles.OUTFITS.items():
+                if group == s.outfit_group and s.who in who:
+                    cell = grid.column(align=True)
+                    icon = picture(f'OUTFIT_{key}_{s.who}')
+                    if icon:
+                        cell.template_icon(icon_value=icon, scale=6.4)
+                    cell.operator('figden_pro.wear_outfit', text=label).outfit = key
+        else:
+            col.grid_flow(row_major=True, columns=2, even_columns=True, align=True).prop(s, 'part', expand=True)
+            grid = col.grid_flow(row_major=True, columns=columns(context, 110), even_columns=True, even_rows=True)
+            for style in styles.listing(s.part, s.who):
+                cell = grid.column(align=True)
+                icon = picture(style.key)
+                if icon:
+                    cell.template_icon(icon_value=icon, scale=5)
+                cell.operator('figden_pro.wear', text=style.label,
+                              depress=style.key in on).style = style.key
 
 
 class FIGDENPRO_PT_tailor(Tab, Panel):
@@ -1603,9 +1664,8 @@ class FIGDENPRO_PT_capture(Tab, Panel):
         s = context.scene.figden_pro_settings
         col = self.layout.column()
         col.operator('figden_pro.import_motion', icon='IMPORT')
-        row = col.row()
-        row.prop(s, 'in_place')
-        row.prop(s, 'keep_source')
+        col.prop(s, 'in_place')
+        col.prop(s, 'keep_source')
         col.separator()
         col.label(text='From a rig in this scene')
         col.prop(s, 'source', text='')
@@ -1637,7 +1697,56 @@ class FIGDENPRO_PT_pose(Tab, Panel):
             col.operator('figden_pro.add_ik', icon='CON_KINEMATIC')
 
 
-CLASSES = (FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
+class FIGDENPRO_OT_manual(Base, Operator):
+    """Open the manual. It is part of the add-on and needs no internet"""
+    bl_idname = 'figden_pro.manual'
+    bl_label = 'Open Manual'
+    bl_options = {'REGISTER'}
+
+    def run(self, context, s):
+        support.open_manual()
+
+
+class FIGDENPRO_OT_support(Base, Operator):
+    """Copy the versions and the last error, to paste into a message to support. No names of files or folders"""
+    bl_idname = 'figden_pro.support_report'
+    bl_label = 'Copy Support Report'
+    bl_options = {'REGISTER'}
+
+    def run(self, context, s):
+        context.window_manager.clipboard = support.report(context)
+        return 'Copied. Paste it into your message to support'
+
+
+def draw_help(layout):
+    col = layout.column()
+    col.operator('figden_pro.manual', icon='HELP')
+    col.operator('figden_pro.support_report', icon='COPYDOWN')
+    if support.EMAIL:
+        col.label(text=support.EMAIL, icon='URL')
+    if support.WEBSITE:
+        col.operator('wm.url_open', text='Website', icon='URL').url = support.WEBSITE
+    col.label(text=f'Version {support.version()}. GNU GPL 3 or later')
+    col.label(text='What you make with it is yours')
+
+
+class FIGDENPRO_PT_help(Tab, Panel):
+    bl_label = 'Help'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        draw_help(self.layout)
+
+
+class FIGDENPRO_Preferences(AddonPreferences):
+    bl_idname = __name__
+
+    def draw(self, context):
+        self.layout.label(text='In the 3D view press N and open the FIGDEN Studio tab', icon='INFO')
+        draw_help(self.layout)
+
+
+CLASSES = (FIGDENPRO_Preferences, FIGDENPRO_OT_manual, FIGDENPRO_OT_support, FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIGDENPRO_OT_detect, FIGDENPRO_OT_rig, FIGDENPRO_OT_bind,
            FIGDENPRO_OT_quick, FIGDENPRO_OT_do_motion, FIGDENPRO_OT_outfit, FIGDENPRO_OT_any_outfit, FIGDENPRO_OT_wear,
            FIGDENPRO_OT_refit, FIGDENPRO_OT_fit_own, FIGDENPRO_OT_import_clothes,
            FIGDENPRO_OT_take_off, FIGDENPRO_OT_bake, FIGDENPRO_OT_character, FIGDENPRO_OT_add_pack, FIGDENPRO_OT_credit, FIGDENPRO_OT_scenery, FIGDENPRO_OT_my_character,
@@ -1651,7 +1760,7 @@ CLASSES = (FIGDENPRO_BoneSlot, shaping.FIGDENPRO_Person, FIGDENPRO_Settings, FIG
            FIGDENPRO_OT_add_ik, FIGDENPRO_OT_switch, FIGDENPRO_OT_remove_ik, FIGDENPRO_PT_main,
            FIGDENPRO_PT_mapping, FIGDENPRO_PT_cast, FIGDENPRO_PT_person, FIGDENPRO_PT_mine, FIGDENPRO_PT_scenery, FIGDENPRO_PT_animate, FIGDENPRO_PT_motion, FIGDENPRO_PT_quick,
            FIGDENPRO_PT_wardrobe, FIGDENPRO_PT_tailor, FIGDENPRO_PT_own, FIGDENPRO_PT_sequence, FIGDENPRO_PT_capture,
-           FIGDENPRO_PT_pose)
+           FIGDENPRO_PT_pose, FIGDENPRO_PT_help)
 
 
 def register():

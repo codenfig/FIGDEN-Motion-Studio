@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """My Characters: turns character packs the user owns into one-click characters.
 
 A pack (ZIP, FBX, GLB, OBJ or BLEND) is unpacked, repaired and stored on the user's own

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Ready-made rigged characters with realistic faces, made by tools/make_characters.py.
 
 Built on MakeHuman's base mesh, skins, eyes and hair, released by their authors as CC0

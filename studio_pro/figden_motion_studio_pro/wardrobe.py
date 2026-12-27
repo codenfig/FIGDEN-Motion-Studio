@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Clothes that are made to measure from the character's own body, with cloth physics.
 
 Tops, trousers and beanies are cut from a copy of the body surface, eased outwards and

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Hands, feet, arms, legs and head in any proportion, for the FIGDEN characters.
 
 Every bone gets its own stretch in the resting pose. The body, hair, clothes and skeleton all follow the

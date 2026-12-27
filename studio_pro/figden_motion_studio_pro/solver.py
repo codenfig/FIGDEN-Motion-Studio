@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Turns a rig-independent Pose into bone rotations for one particular skeleton.
 
 Poses are described in body space, so the same motion works on a T-pose Mixamo rig
