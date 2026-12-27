@@ -4,7 +4,7 @@
 bl_info = {
     'name': 'FIGDEN Motion Studio Pro',
     'author': 'FIGDEN',
-    'version': (1, 13, 0),
+    'version': (1, 13, 1),
     'blender': (4, 3, 0),
     'location': '3D View > Sidebar > FIGDEN Studio',
     'description': 'One-click animation, fitted clothes with physics, auto-rig, retargeting and IK',

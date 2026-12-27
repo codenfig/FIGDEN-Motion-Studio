@@ -4,13 +4,13 @@ One Blender add-on to add characters, dress them and animate them, mostly by cli
 
 ## Install
 
-1. Get `figden_motion_studio_pro-1.13.0.zip` (or run `python build.py` to make it in `dist/`).
+1. Get `figden_motion_studio_pro-1.13.1.zip` (or run `python build.py` to make it in `dist/`).
 2. In Blender: **Edit → Preferences → Add-ons → menu → Install from Disk**, choose the ZIP and enable **FIGDEN Motion Studio Pro**.
 3. In the 3D Viewport press **N** and open the **FIGDEN Studio** tab.
 
 If an older version is installed, remove it first and restart Blender.
 
-**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.13.0, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.12, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
+**Two different add-ons carry the name FIGDEN Motion Studio Pro.** This one is version 1.13.1, needs only this ZIP and has the **FIGDEN Studio** tab. The other is the V4 test version on the `feature/pro-*` branches, in the folder `figden_motion_studio`. They have separate folders and commands and can be installed together. Remove older versions of this add-on (1.0 to 1.12, also named FIGDEN Motion Studio or FIGDEN Studio Easy) before you install this one. Characters and clothes in older scenes still work; choose the character again in the **Character** panel.
 
 ## Quick start
 

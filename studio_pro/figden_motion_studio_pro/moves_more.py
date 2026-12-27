@@ -534,14 +534,14 @@ once('Call Out', G, 2.8, 'Shouting through the hands', act)
 
 def act(p, w, u, A):
     k = int(u * 5) if .2 < u < .8 else 2
-    to(p, 'R', reach(.16, .50, -.16 + .03 * wave(u * 5), palm=40, wrist=-30), w)
+    to(p, 'R', Arm(flex=34, out=34, turn=-52, elbow=116 + 6 * wave(u * 5), palm=6), w)
     p.curl['R'] = (4, 70 - 14 * k)
     tilt(p, w, head=(3 * wave(u * 5), 0, 0))
 once('Count', G, 3.2, 'Counting on the fingers', act)
 
 
 def act(p, w, u, A):
-    to(p, 'R', Arm(flex=70, out=16, elbow=30, palm=30, wrist=14 * wave(u * 6)), w)
+    to(p, 'R', Arm(flex=36, out=30, turn=-58, elbow=118 + 13 * A * wave(u * 6), palm=6), w)
     tilt(p, w, (4, 0, 10), (6, 0, -8 + 12 * A * wave(u * 3) * .5))
     p.curl['R'] = (4, 70)
 once('Finger Wag', G, 2.6, 'No, no, no', act)
@@ -596,7 +596,7 @@ once('Rub Hands', G, 3.0, 'Looking forward to it', act)
 
 
 def act(p, w, u, A):
-    to(p, 'R', Arm(flex=20, out=130, elbow=20, wrist=10 * wave(u * 4)), w)
+    to(p, 'R', Arm(flex=14, out=146, turn=-86, elbow=16 + 7 * wave(u * 4)), w)
     tilt(p, w, (-2, -4, 0), (-6, 0, 0))
     p.shrug['R'] = 10 * w
 once('Raise Hand', G, 3.0, 'I have a question', act)

@@ -369,7 +369,7 @@ def wave_hello(u, A):
     p = standing(u)
     w = hold(u, .22, .78, .2)
     swing = wave(u * 5) * hold(u, .3, .72, .1)
-    up = Arm(flex=12, out=82, turn=-82, elbow=88 + 20 * A * swing, palm=70)
+    up = Arm(flex=26, out=52, turn=-74, elbow=122 + 20 * A * swing, palm=6 - 8 * swing, wrist=-6)
     p.arm['R'] = (Arm(), up, w)
     p.chest = (p.chest[0], 4 * w, 0)
     p.head = (-3 * w, -7 * w, -5 * w)

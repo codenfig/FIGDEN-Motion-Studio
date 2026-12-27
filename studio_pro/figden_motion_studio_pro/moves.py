@@ -236,7 +236,7 @@ def hands_up(u, A):
     p.foot = both(lambda s, k: Foot(out=.10, yaw=16))
     p.shift = (.07 * A * w, 0, p.shift[2] - .03)
     p.hips, p.chest, p.head = (0, -4 * w, 0), (-3, 9 * A * w, 0), (-6 + 5 * b, 4 * w, 0)
-    p.arm = both(lambda s, k: Arm(flex=10, out=150 - 20 * A * w * k, elbow=16 + 8 * b))
+    p.arm = both(lambda s, k: Arm(flex=10, out=148 - 14 * A * w * k, turn=-84, elbow=16 + 8 * b))
     p.shrug = {'L': 14, 'R': 14}
     p.curl = {'L': 5, 'R': 5}
     return p
@@ -318,7 +318,7 @@ def blow_kiss(u, A):
 def phone_call(u, A):
     p = standing(u, 1)
     p.head = (3 + 3 * wave(u * 3), -8, 7 * A * wave(u))
-    p.arm['R'] = Arm(to=(.24, .06, -.10), near='head', pole=(.9, -.1, -1), palm=20)
+    p.arm['R'] = Arm(to=(.24, .06, -.10), near='head', pole=(.9, -.1, -1), palm=-25)
     p.arm['L'] = Arm(flex=18 + 14 * A * (wave(u * 2) * .5 + .5), out=14, elbow=70, palm=-40)
     p.curl = {'L': 14, 'R': 48}
     return p

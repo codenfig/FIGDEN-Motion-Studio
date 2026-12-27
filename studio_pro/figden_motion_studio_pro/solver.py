@@ -15,6 +15,8 @@ from .rigmap import SIDES, body_axes, check_rig, find_fingers, split_side
 
 DOWN = Vector((0, 0, -1))
 SIGN = {'L': 1, 'R': -1}
+FOREARM = .6        # share of a hand's roll that the forearm takes
+ROLL = 95           # a forearm turns no further than this either way
 
 
 def rot(axis, degrees):
@@ -30,7 +32,7 @@ class Arm:
     """Arm pose. Angles in degrees from hanging straight down.
 
     flex: swing forward, out: lift sideways, turn: rotate the forearm inward,
-    elbow: bend, palm: roll the hand, wrist: bend the hand toward the palm.
+    elbow: bend, palm: turn the palm down (+) or up (-), wrist: bend the hand toward the palm.
     With `to`, the wrist reaches that point instead: (outward, forward, up) in arm
     lengths from the base of the skull ('head') or between the shoulders ('chest').
     `pole` is where the elbow points: (outward, forward, up).
@@ -241,11 +243,15 @@ class Skeleton:
             base = origin[spec.near] + D[spec.near] @ (vec(spec.to) * self.reach)
             up, fore = two_bone(origin[s], base, *self.arm[s], chest @ vec(spec.pole), 1)
         else:
+            # A shoulder can only lift the arm overhead by turning it outward on the way.
+            open_ = min(max(spec.out - 90, 0) * 1.5, 84) * min(max((spec.turn + 84) / 84, 0), 1)
             up = (chest @ rot('X', -spec.flex) @ rot('Y', -spec.out * k)
-                  @ rot('Z', -spec.turn * k))
+                  @ rot('Z', (open_ - spec.turn) * k))
             fore = up @ rot('X', -spec.elbow)
-        hand = fore @ rot('Z', -spec.palm * k) @ rot('Y', spec.wrist * k)
-        return [up, fore, hand]
+        # Turning the hand over happens along the whole forearm; a wrist alone cannot twist.
+        roll = max(-ROLL, min(ROLL, spec.palm)) * -k
+        hand = fore @ rot('Z', roll) @ rot('Y', spec.wrist * k)
+        return [up, fore @ rot('Z', roll * FOREARM), hand]
 
     def solve(self, pose, place=(0, 0, 0), arms=None, weights=None):
         """Return ({slot: body-space rotation}, hips offset). place = (left, back, heading).

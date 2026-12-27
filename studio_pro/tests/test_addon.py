@@ -1000,6 +1000,35 @@ def test_help_and_support():
     assert here not in text and os.path.expanduser('~') + '/' not in text, text
 
 
+def test_arms_bend_like_arms():
+    """A wave shows its palm, raised hands face forward, and no wrist twists on its own."""
+    import math
+    f = fresh(); ops().add_character(person='NIA'); r = S().character; sc = bpy.context.scene
+    m, sk = f.rigmap.get_map(r), f.solver.Skeleton(r)
+    def palm(s):        # where the palm looks, in body space: -y is forward
+        tips = {n: r.pose.bones[n].head for n, k, _ in sk.fingers if k == s and '01' in n}
+        index = next(v for n, v in tips.items() if 'index' in n)
+        wrist = r.pose.bones[m[f'hand.{s}']].head
+        last = max(tips.values(), key=lambda v: (v - index).length)
+        n = (index - wrist).cross(last - wrist).normalized()
+        return sk.inv @ (n if s == 'R' else -n)
+    S().cycles = 1
+    for key, sides in (('WAVE_HELLO', 'R'), ('RAISE_HAND', 'R'), ('HANDS_UP', 'LR'), ('STRETCH', 'LR')):
+        ops().do_motion(motion=key); best = {}
+        for i in range(1, sc.frame_end, 4):
+            sc.frame_set(i)
+            for s in sides:
+                hand, elbow = (sk.inv @ r.pose.bones[m[f'{b}.{s}']].head for b in ('hand', 'forearm'))
+                if (hand - elbow).normalized().z > .8: best.setdefault(s, []).append(palm(s).y)
+        for s in sides: assert best[s] and max(best[s]) < -.5, (key, s, best.get(s))
+    for a in (Arm := f.solver.Arm)(palm=80), Arm(palm=-80), Arm(palm=150):
+        p = f.solver.Pose(); p.arm = {'L': a, 'R': a}; D, _ = sk.solve(p)
+        for s in 'LR':
+            turn = [(D[f'{b}.{s}'] @ sk.canon[f'{b}.{s}'].transposed()) for b in ('forearm', 'hand')]
+            twist = math.degrees((turn[0].transposed() @ turn[1]).to_quaternion().angle)
+            assert twist < 40, twist
+
+
 def test_faces_without_end():
     """Numbers are people: always the same one, never two alike; pieces fit whoever wears them."""
     import numpy as np
