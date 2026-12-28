@@ -77,6 +77,8 @@ def create_basic_rig(context, mesh):
         data.edit_bones['root'].use_deform = False
     finally:
         bpy.ops.object.mode_set(mode='OBJECT')
+    rig['figden_generated'] = True
+    rig.show_in_front = True
     return rig
 
 def attach_meshes(context, rig, meshes):
@@ -87,10 +89,14 @@ def attach_meshes(context, rig, meshes):
     for mesh in meshes:
         if mesh.type != 'MESH' or mesh.find_armature() is rig:
             continue
+        if mesh.find_armature() is not None:
+            raise ValueError('Mesh already has a different armature')
         bpy.ops.object.select_all(action='DESELECT')
         mesh.select_set(True)
         rig.select_set(True)
         context.view_layer.objects.active = rig
         bpy.ops.object.parent_set(type='ARMATURE_AUTO',keep_transform=True)
+        if not any(m.type == 'ARMATURE' and m.object == rig for m in mesh.modifiers):
+            raise RuntimeError('Armature modifier missing after binding')
         count += 1
     return count

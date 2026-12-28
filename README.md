@@ -1,37 +1,60 @@
-# FIGDEN Motion Studio — Phase 1
+# FIGDEN Motion Studio
 
-Installable Blender 4.3+ add-on for MPFB-compatible mesh detection, approximate humanoid skeleton generation, automatic-weight binding, bone pose keyframing and an extensible Blender Action library.
+![FIGDEN](docs/images/banner.svg)
 
-## Installation
+**Made by Michael Baltazar Chambi**
 
-1. Download the [FIGDEN add-on folder](https://github.com/codenfig/FIGDEN-Motion-Studio/tree/main/figden_motion_studio) from the repository.
-2. Create a ZIP with the **figden_motion_studio** directory at the ZIP root. It should contain `figden_motion_studio/__init__.py`, `figden_motion_studio/rigging.py` and `figden_motion_studio/motions.py`.
-3. In Blender 4.3+, choose **Edit → Preferences → Add-ons → menu → Install from Disk**, select the ZIP and enable **FIGDEN Motion Studio**.
-4. In the 3D Viewport, press **N**, then open the **FIGDEN** tab.
+**v1.0.0-rc.10 · Blender 4.5 LTS · Internal release candidate**
 
-For developers, copy the `figden_motion_studio` directory to the Blender version-specific `scripts/addons` folder.
+Blender-native humanoid animation, choreography and music video production.
 
-## How to use
+## Features
 
-1. Generate a humanoid with MPFB and select its body mesh.
-2. Click **Detect MPFB Character**. Existing armatures are reused.
-3. For an unrigged upright human mesh, click **Create Basic Humanoid Rig**. This does not bind the mesh.
-4. For meshes already parented under the rig, click **Bind with Automatic Weights**. Inspect deformations and repair weight painting manually.
-5. Click **Enter Pose Mode**, manipulate bones and click **Key Full Pose**.
-6. For animation, load compatible Blender Actions into your scene, select one in the add-on, and click **Apply Animation Action**.
+RC10 adds full-song saved neural-model AutoDance, evaluated world-space mesh intersection review and calibrated partner wrist-contact baking. See [RC10 Interaction & Neural Performance](docs/INTERACTION_RC10.md).
 
-## Scope and limitations
+RC9 adds prompt-directed learned-motion remix, bounded animated group spacing correction, and soundtrack-aligned body/hip rhythm review. See [RC9 Choreography Tools](docs/CHOREOGRAPHY_RC9.md).
 
-- Rig contains **18 basic bones**, not MPFB-native Rigify controls. Finger bones, IK/FK, facial rigging, retargeting and lip-sync are **not implemented**.
-- Detection is compatible with MPFB output but does not prove character provenance.
-- The action library references actions already available in the Blend file; **no 100+ animations are bundled**.
-- Imported actions must use compatible bone names or they will not animate the target. BVH/FBX retargeting is planned for later phases.
-- Automatic weights may fail on complex/nonmanifold meshes. Save a backup before testing.
-- Python source has been syntax-checked separately; real Blender/MPFB integration has **not** yet been tested.
-- No paid APIs or licensed motion assets are included.
+RC8 adds persistent phase-conditioned style models, temporary live webcam pose preview, group formations and proximity review, and calibrated per-foot baking. See [RC8 Performance Tools](docs/PERFORMANCE_RC8.md).
 
-## Files
+RC7 adds explicit text-to-preset composition, timed English/Kiswahili lyric cues, additive body gestures on a copied Action, separate mapped facial expression actions, bounded root-based foot contact assist, quaternion neural blending, and experimental opt-in webcam-to-motion capture.
 
-- `figden_motion_studio/__init__.py`: operators, sidebar UI and registration.
-- `figden_motion_studio/rigging.py`: mesh detection, armature creation and weight binding.
-- `figden_motion_studio/motions.py`: motion taxonomy and Blender Action management.
+RC6 adds the local AutoDirector: energy-based music regions, keyword-controlled direction, seeded phrase variation, procedural style fusion, synchronized group choreography, section-aware camera cuts and sampled motion review. No cloud model or GPU is required.
+
+250 selectable procedural presets and variants, semantic FIGDEN / MPFB / Mixamo humanoid rig mapping, IK and foot locking, Mixamo retargeting, facial animation and optional Rhubarb lip sync, beat choreography, NLA clip editor, stage and lighting, camera direction, FBX/GLB export and MP4 configuration. Presets are not 250 unique recorded dances.
+
+![Workflow](docs/images/workflow.svg)
+
+## Documentation
+
+| Guide | Contents |
+|---|---|
+| [Expressive Motion Studio](docs/EXPRESSIVE_MOTION.md) | Motion prompts, timed emotions, webcam capture, foot assist and neural blend |
+| [AutoDirector](docs/AUTODIRECTOR.md) | Prompt cues, music sections, group dance, style fusion, motion review |
+| [Universal Rig Compatibility](docs/UNIVERSAL_RIG.md) | Bone mapping, FK/IK and portable actions |
+| [Installation](docs/INSTALLATION.md) | Prerequisites and packaging |
+| [User manual](docs/USER_GUIDE.md) | Complete guided video production |
+| [Advanced animation](docs/ADVANCED_ANIMATION.md) | Motion, facial, IK and retargeting |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Recovery and common errors |
+| [Third-party terms](docs/THIRD_PARTY.md) | Dependency licensing review |
+| [Architecture](docs/ARCHITECTURE.md) | Module structure |
+| [Testing](docs/TESTING.md) | Evidence and acceptance checklist |
+| [Changelog](docs/CHANGELOG.md) | Development history |
+| [Release readiness](docs/RELEASE_READINESS.md) | Automated gates and manual acceptance |
+| [Creator](AUTHORS.md) | Attribution |
+
+## Quick start
+
+Package the figden_motion_studio folder as a ZIP, install from disk in Blender Add-ons preferences, enable FIGDEN, select a compatible rig and open the FIGDEN sidebar. See installation guide for commands.
+
+## Status and licensing
+
+Initial Linux CI smoke and packaging passed in [run 11](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/49286996086). Expanded regression and visual acceptance remain pending. Original FIGDEN source is [GPL-3.0-or-later](LICENSE.md), subject to [third-party compatibility review](docs/THIRD_PARTY.md). Full license text must accompany distribution. No stable commercial release yet.
+
+![Architecture](docs/images/architecture.svg)
+
+**Made by Michael Baltazar Chambi**
+
+## Creative Studio
+Open the FIGDEN sidebar. Select a compatible rig, choose Dance, Clips or Existing animation, configure soundtrack, stage, camera and output. Save a backup, Prepare Complete Music Video, inspect the production report and camera preview, then Render Final MP4. Preparation may partially modify the scene if a later step fails. Rendering requires local Blender and compatible graphics hardware.
+
+
