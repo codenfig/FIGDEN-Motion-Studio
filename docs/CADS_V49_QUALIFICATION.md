@@ -114,3 +114,7 @@
 ## 2026-12-29: shared-input manifest CI verification
 - Inspected HEAD 2061f492a89d16344a73267e57c4438cd32879bd. [Run 52423045849](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/52423045849): static-package job 162163549186 logs explicitly show all six manifest tests (changed_input, frame_count, invalid_scale, matching, missing_role, scale_mismatch) ok; 89 tests in 0.846s, OK. Packaging and artifact upload succeeded. Blender-smoke job 162163549557 passed all five smoke scripts.
 - No local execution claimed. Production calibration, solver-consumption provenance, actual 494-frame caches and thresholds remain unverified; no production gate passed.
+
+## 2027-01-01: displacement CI verification
+- Implementation f0427e801d0fdab85d9cbf042d8270b7207c9c90; discovery commit 580d0e48201678df8e7d10dbdaae2834600dce20. [Run 53023014279](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/53023014279): static-package job 164180584812 logs explicitly show test_494_frames, test_invalid and test_zero all ok; 92 tests in 0.839s, OK. Packaging and upload succeeded. Blender-smoke job 164180584600 passed all five scripts.
+- Synthetic evidence only; no local execution or production acceptance. Paired-cache integration, signed-volume comparison and inversion reporting remain outstanding. Original anatomical template, calibrated reference/topology, actual paired 494-frame caches, solver-consumption provenance and calibrated thresholds remain unverified. Stages 1–5 remain open; no later gate advanced.
