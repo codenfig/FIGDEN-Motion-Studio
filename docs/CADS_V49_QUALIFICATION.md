@@ -130,3 +130,7 @@
 ## 2027-01-02: explicit regression limit preparation
 - Inspected HEAD 04398ce5aa0609ded41b4d87ae906bf09294fe80. Implementation 2a3d99412eef6b0528ebdb6faeaf04c8903d6c5a; four synthetic test methods 537572ee1b4a5b0d0565ce4ac6e61c722b94d963. Checks ordered 494-frame report, explicit nonnegative finite displacement and volume-error limits, candidate inversion and degeneracy; reports frame violations. Calibration identifier is caller supplied, not attestation. Output remains diagnostic_only.
 - Push CI observation: {"result":{"workflow_runs":[]}}. No local execution or new passing tests claimed. Production calibration, solver-consumption provenance, actual paired caches, throughput and visual validation remain unverified. Stages 1–5 open; no later acceptance gate advanced. No production wiring or asset changes.
+
+## 2027-01-02: regression limits CI verification
+- Push CI for c4cd74a9a14b3c0581172327b08e1dd6cb65b14a: [run 53200657392](https://github.com/codenfig/FIGDEN-Motion-Studio/actions/runs/53200657392), completed/success. Static-package job 164746815853 logs explicitly show test_boundary, test_invalid, test_nonfinite_metric and test_violations all ok; 101 tests in 0.636s, OK. Packaging and artifact upload succeeded. Blender-smoke job 164746816358 passed all five smoke scripts.
+- No local execution or production acceptance claimed. Production calibration, solver-consumption provenance, original reference/topology, actual paired 494-frame caches, throughput and visual validation remain unverified. Gates 1–5 remain open; no later gate advanced.
